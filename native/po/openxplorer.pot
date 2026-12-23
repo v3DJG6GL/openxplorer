@@ -573,6 +573,11 @@ msgstr ""
 msgid "These items were not extracted:\n\n{items}"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "These names may not work in this location, so they were changed:\n\n{items}"
+msgstr ""
+
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "a link this location cannot store"
 msgstr ""
@@ -583,6 +588,10 @@ msgstr ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "a link to a renamed item"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link to an item that was not extracted"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
@@ -12984,7 +12993,7 @@ msgstr ""
 msgid "A file name can't contain any of the following characters: \\ / : * ? \" < > |"
 msgstr ""
 
-#: crates/ox-core/src/ops/bulk_rename.rs
+#: crates/ox-core/src/ops/bulk_rename.rs crates/ox-core/src/transfer/engine.rs
 msgid "An item with this name already exists."
 msgstr ""
 

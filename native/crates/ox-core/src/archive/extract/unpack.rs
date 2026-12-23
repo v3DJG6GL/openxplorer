@@ -14,6 +14,7 @@ use std::ffi::OsStr;
 use std::sync::Arc;
 
 use super::limits::WrittenBytes;
+use super::links::LinkWalk;
 use super::output::ExtractionOutput;
 use super::plan::{
     check_link_target, ExtractionPlan, ExtractionSummary, LeftOutMember, LeftOutMemberReason, NameRules,
@@ -38,8 +39,8 @@ pub(super) type SourceArchive = OpenedArchive;
 pub(super) struct Unpacked {
     /// The links left out while unpacking, with their indexes: a ZIP's
     /// or a 7z's whose target is unsafe or not text, those whose target
-    /// the destination cannot store or finds under a new name, and those
-    /// it could not create.
+    /// the destination cannot store or does not have, and those it could
+    /// not create.
     pub(super) left_out: Vec<(usize, LeftOutMember)>,
     /// The links created.
     pub(super) links: usize,
@@ -59,7 +60,9 @@ impl Unpacked {
 struct PendingLink<'a> {
     member: &'a PlannedMember,
     name: String,
-    target: String,
+    /// Its target leads out of the extracted folder, or has a name the
+    /// destination does not keep.
+    is_unsafe: bool,
 }
 
 /// The most memory a file taken out of its archive for another thread
@@ -159,6 +162,7 @@ impl<'a> Unpacking<'a> {
         let mut folders = StagedFolders::new(staging.folder());
         let mut unpacked = Unpacked::default();
         let mut links = Vec::new();
+        let mut targets = Vec::new();
         for member in &plan.members {
             self.cancel.check()?;
             folders.create_folders(member, self.cancel)?;
@@ -179,21 +183,21 @@ impl<'a> Unpacking<'a> {
                         PlannedLink::Target(target) => Some(target.clone()),
                         PlannedLink::InData => self.read_link_target(archive, member.index)?,
                     };
-                    match target {
+                    match target.zip(plan.renames.id_of(&name)) {
                         None => unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnreadableLink),
-                        Some(target) if plan.renames.are_on_the_way(&name, &target) => {
-                            unpacked.leave_out(member.index, &name, LeftOutMemberReason::LinkToRenamedItem);
+                        Some((target, id)) => {
+                            // A ZIP's or a 7z's target may be written with
+                            // backslashes for `/`: on Linux it would lead to
+                            // nothing.
+                            let is_unsafe = (*link == PlannedLink::InData && target.contains('\\'))
+                                || !check_link_target(&member.segments, &target, plan.names);
+                            targets.push((id, target));
+                            links.push(PendingLink {
+                                member,
+                                name,
+                                is_unsafe,
+                            });
                         }
-                        // A ZIP's or a 7z's target may be written with
-                        // backslashes for `/`: on Linux it would lead to
-                        // nothing.
-                        Some(target)
-                            if (*link == PlannedLink::InData && target.contains('\\'))
-                                || !check_link_target(&member.segments, &target, plan.names) =>
-                        {
-                            unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnsafeLink);
-                        }
-                        Some(target) => links.push(PendingLink { member, name, target }),
                     }
                 }
                 _ => {}
@@ -203,17 +207,33 @@ impl<'a> Unpacking<'a> {
             // A link is created once every file is written.
             self.finish_beside(beside, 0)?;
         }
-        for link in links {
+        let mut left_out = plan.left_out_paths.clone();
+        let named = unpacked.left_out.iter();
+        left_out.extend(named.filter_map(|(_, member)| plan.renames.id_of(&member.name)));
+        let walk = LinkWalk::new(&plan.renames, left_out, targets.iter().map(|(id, _)| *id));
+        walk.run(&targets, |index, missing| {
             self.cancel.check()?;
-            self.create_link(&folders, &link, plan.names, &mut unpacked)?;
-        }
+            let link = &links[index];
+            // A target the destination does not keep is often one that
+            // leads to a renamed item, which says more.
+            let reason = match missing {
+                Some(LeftOutMemberReason::LinkToRenamedItem) => missing,
+                _ if link.is_unsafe => Some(LeftOutMemberReason::UnsafeLink),
+                _ => missing,
+            };
+            if let Some(reason) = reason {
+                unpacked.leave_out(link.member.index, &link.name, reason);
+                return Ok(false);
+            }
+            self.create_link(&folders, link, &targets[index].1, plan.names, &mut unpacked)
+        })?;
         Ok(unpacked)
     }
 
-    /// ARC-016: creates the checked relative `link`, new; nothing is ever
-    /// written through it. A destination that cannot store it, such as a
-    /// share without links, leaves it out rather than stopping the
-    /// extraction.
+    /// ARC-016: creates the checked relative `link` to `target`, new;
+    /// nothing is ever written through it. A destination that cannot store
+    /// it, such as a share without links, leaves it out rather than
+    /// stopping the extraction; false then.
     ///
     /// # Errors
     ///
@@ -224,31 +244,32 @@ impl<'a> Unpacking<'a> {
         &mut self,
         folders: &StagedFolders<'_>,
         link: &PendingLink<'_>,
+        target: &str,
         names: NameRules,
         unpacked: &mut Unpacked,
-    ) -> Result<(), ArchiveError> {
+    ) -> Result<bool, ArchiveError> {
         let node = folders.file(&link.member.segments);
         let created = self
             .extractor
             .output
-            .create_link(node.as_ref(), &link.target, self.cancel);
+            .create_link(node.as_ref(), target, self.cancel);
         if let Err(error) = created {
             self.cancel.check()?;
             if matches!(error, TransferError::Exists(_)) {
                 return Err(error.into());
             }
             unpacked.leave_out(link.member.index, &link.name, LeftOutMemberReason::LinkNotCreated);
-            return Ok(());
+            return Ok(false);
         }
         self.files_done += 1;
         unpacked.links += 1;
         // ARC-025: lifting the top folder out drops the first segment; the
         // link must stay inside without it.
         let inner = link.member.segments.get(1..).unwrap_or_default();
-        if inner.is_empty() || !check_link_target(inner, &link.target, names) {
+        if inner.is_empty() || !check_link_target(inner, target, names) {
             unpacked.keeps_outer_folder = true;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The target of the ZIP's or 7z's link at `index`, read from its

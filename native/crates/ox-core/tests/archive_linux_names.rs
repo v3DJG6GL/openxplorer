@@ -194,7 +194,7 @@ fn renamed_on(kind: Option<&'static str>, entries: &[&str]) -> Vec<String> {
     }
     let expected = entries.iter().filter(|entry| entry.starts_with('f')).count();
     assert_eq!(files.len(), expected, "{entries:?} on {kind:?}: {files:?}");
-    let as_text = |item: &RenamedMember| format!("{} > {}", item.name, item.new_name);
+    let as_text = |item: &RenamedMember| format!("{} > {}", item.name, item.new_name());
     extracted.renamed.iter().map(as_text).collect()
 }
 
@@ -238,18 +238,18 @@ fn every_other_destination_gets_new_names_and_lists_them() {
         ("reports:2026/plan:a.txt", "plan_a.txt"),
         ("ends in a space ", "ends in a space_"),
         ("z:", "z_"),
-    ]
-    .map(|(name, new_name)| RenamedMember {
-        name: name.to_owned(),
-        new_name: new_name.to_owned(),
-    });
+    ];
 
     for (destination, provider) in other_destinations() {
         let (extracted, mut found) = unpack_into(&fixture, Boxed(provider));
 
         found.sort();
         assert_eq!(found, expected_paths, "{destination}");
-        assert_eq!(extracted.renamed, expected_renames, "{destination}");
+        let renamed = extracted.renamed.iter();
+        let renamed: Vec<_> = renamed
+            .map(|item| (item.name.as_str(), item.new_name()))
+            .collect();
+        assert_eq!(renamed, expected_renames, "{destination}");
         assert_eq!(extracted.summary.file_count, LINUX_NAMES.len(), "{destination}");
     }
 }
@@ -410,9 +410,9 @@ fn many_equal_new_names_are_numbered_in_archive_order() {
     let (extracted, found) = unpack_into(&fixture, OnFilesystem(Some("nfs")));
 
     assert_eq!(found.len(), 4096);
-    assert_eq!(extracted.renamed[0].new_name, "____________");
-    assert_eq!(extracted.renamed[1].new_name, "____________ (2)");
-    assert_eq!(extracted.renamed[4095].new_name, "____________ (4096)");
+    assert_eq!(extracted.renamed[0].new_name(), "____________");
+    assert_eq!(extracted.renamed[1].new_name(), "____________ (2)");
+    assert_eq!(extracted.renamed[4095].new_name(), "____________ (4096)");
 }
 
 /// A link may get a new name itself. One whose target leads to or through
@@ -489,6 +489,82 @@ fn links_to_renamed_items_are_left_out() {
             (8, 4, 7)
         );
     }
+}
+
+/// A link is left out and named when its way leads through an item that
+/// is not there, however many links it takes to get to it and whatever
+/// the archive's order; one that leads past it, a circle and a link to
+/// nothing stay links, as in the archive.
+///
+/// parity: ARC-016
+#[test]
+fn links_that_lead_through_an_item_left_out_are_left_out_too() {
+    let entries = [
+        "f|dir:n/x|text",
+        "f|real/x|text",
+        "l|b|a/x",
+        "l|a|l2",
+        "l|l2|dir:n",
+        "l|out|/etc",
+        "l|to-out|./out",
+        "p|pipe|",
+        "l|real/to-pipe|../pipe",
+        "l|far|real/to-pipe",
+        "l|folder|real",
+        "l|through|folder/to-pipe",
+        "l|past|folder/x",
+        "l|one|two",
+        "l|two|one/x",
+        "l|nothing|gone/x",
+    ];
+    let through = LeftOutMemberReason::LinkToLeftOutItem;
+    let everywhere = [
+        left_out("out", LeftOutMemberReason::UnsafeLink),
+        left_out("to-out", through),
+        left_out("pipe", LeftOutMemberReason::SpecialFile),
+        left_out("real/to-pipe", through),
+        left_out("far", through),
+        left_out("through", through),
+    ];
+    let to_new_name = [
+        left_out("b", through),
+        left_out("a", through),
+        left_out("l2", LeftOutMemberReason::LinkToRenamedItem),
+    ];
+    let fixture = tar_fixture(&entries);
+
+    let (linux, found) = unpack_into(&fixture, OnFilesystem(Some("btrfs")));
+    assert_eq!(linux.left_out, everywhere);
+    for link in ["/b", "/a", "/l2", "/past", "/one", "/two", "/nothing"] {
+        assert!(found.iter().any(|path| path == link), "{link} in {found:?}");
+    }
+    let (other, found) = unpack_into(&fixture, OnFilesystem(Some("nfs")));
+    assert_eq!(other.left_out, [&to_new_name[..], &everywhere[..]].concat());
+    assert_eq!(
+        found,
+        ["/dir_n/x", "/folder", "/nothing", "/one", "/past", "/real/x", "/two"]
+    );
+    assert_eq!((other.summary.link_count, other.summary.left_out), (5, 9));
+}
+
+/// A chain of links to the last one, which is left out, leaves all of them
+/// out, in a time that grows with their number and not its square.
+///
+/// parity: ARC-016, ARC-017
+#[test]
+fn a_long_chain_of_links_to_an_item_left_out_takes_seconds() {
+    let count = 40_000;
+    let mut entries: Vec<String> = (0..count).map(|link| format!("l|{link}|{}", link + 1)).collect();
+    entries.push(format!("l|{count}|/etc"));
+    let fixture = tar_fixture(&entries.iter().map(String::as_str).collect::<Vec<_>>());
+    let started = std::time::Instant::now();
+
+    let extracted = fixture.extract("Unpacked").expect("extracts");
+
+    assert_eq!(extracted.left_out.len(), entries.len());
+    let mut created = fs::read_dir(fixture.destination.join("Unpacked")).expect("the folder");
+    assert!(created.next().is_none(), "no link is created");
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
 
 /// A link or special file that is left out is not listed as renamed, and
@@ -585,6 +661,31 @@ fn new_names_move_in_and_lift_like_any_other() {
     assert_eq!(lifted.name, "top_1");
     assert_eq!(tree(&fixture.destination), ["/top_1/a", "/top_1/b"]);
     assert_eq!(lifted.renamed.len(), 1);
+}
+
+/// A renamed top folder that is lifted out next to a folder of its new
+/// name is listed under the name it ends up with.
+///
+/// parity: ARC-014, ARC-025
+#[test]
+fn a_lifted_folder_is_listed_under_its_final_name() {
+    let fixture = tar_fixture(&["f|top:1/a:b|text"]);
+    fs::create_dir(fixture.destination.join("top_1")).expect("a taken name");
+    let mut extractor = extractor_into(&fixture, OnFilesystem(Some("nfs")));
+
+    let lifted = lift_single_folder(
+        fixture
+            .extract_with(&mut extractor, "Unpacked")
+            .expect("extracts"),
+    );
+
+    assert_eq!(lifted.name, "top_1 (2)");
+    let renamed: Vec<_> = lifted
+        .renamed
+        .iter()
+        .map(|item| (item.name.as_str(), item.new_path.as_str()))
+        .collect();
+    assert_eq!(renamed, [("top:1", "top_1 (2)"), ("top:1/a:b", "top_1 (2)/a_b")]);
 }
 
 /// A provider chosen at run time.
@@ -872,7 +973,7 @@ fn twins_are_numbered_in_an_existing_folder_on_a_linux_disk() {
     let renamed: Vec<(&str, &str)> = extracted
         .renamed
         .iter()
-        .map(|item| (item.name.as_str(), item.new_name.as_str()))
+        .map(|item| (item.name.as_str(), item.new_name()))
         .collect();
     assert_eq!(
         renamed,

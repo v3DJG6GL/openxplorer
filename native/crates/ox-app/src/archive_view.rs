@@ -21,6 +21,7 @@
 //! | `extraction` | Running an extraction and the texts that report it |
 //! | `compress` | The name of a new ZIP and the texts that report compressing |
 
+mod arrivals;
 mod browser;
 mod compress;
 mod extract_dialog;
@@ -34,6 +35,7 @@ use ox_core::archive::{
 
 use crate::icons::Art;
 
+pub(crate) use arrivals::settle_arrivals;
 #[cfg(test)]
 pub(crate) use browser::compressed_folder_title;
 #[cfg(test)]

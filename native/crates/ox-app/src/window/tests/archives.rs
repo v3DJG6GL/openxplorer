@@ -748,7 +748,8 @@ fn names_only_linux_can_store_extract_and_undo() {
     };
     wait_until("the message", || find().is_some());
     let message = find().expect("wait_until returned only once it showed");
-    let has_line = |text: &String| text.ends_with("\n\ntide.txt → tide (2).txt");
+    let has_line =
+        |text: &String| text.ends_with("\n\n\u{200e}\u{2068}tide.txt\u{2069} → \u{2068}tide (2).txt\u{2069}");
     assert!(texts(&message).iter().any(has_line), "{:?}", texts(&message));
     press(&message, "OK");
     wait_until("the message to close", || test.shown_dialog().is_none());
@@ -844,13 +845,109 @@ fn an_item_that_cannot_be_moved_in_is_named_as_not_extracted() {
     assert!(
         shown
             .iter()
-            .any(|text| text.starts_with("Harbor was extracted without these items:\n\na.txt: ")),
+            .any(|text| text == "Harbor was extracted without these items:\n\nDocs/a.txt (Access is denied.)"),
         "{shown:?}"
     );
     press(&message, "OK");
     assert!(fixture.path("Harbor/readme.txt").is_file(), "the rest is there");
     assert!(!fixture.path("Harbor/Docs/a.txt").exists());
     drop(locked);
+}
+
+/// After Cancel at the name-conflict question, the message still names the
+/// new names of the items that arrived and the items that were left out,
+/// without saying that the archive was extracted. An item with a new name
+/// that did not arrive is not in it.
+///
+/// parity: ARC-012, ARC-014, ARC-016
+#[gtk::test]
+fn cancelling_after_items_arrived_still_says_what_changed() {
+    let fixture = Fixture::standard();
+    write_tar_gz(
+        &fixture,
+        &[
+            "Tide.txt",
+            "tide.txt",
+            "readme.txt",
+            "README.txt",
+            "hosts -> /etc/hosts",
+        ],
+    );
+    fs::create_dir(fixture.path("Harbor")).expect("an existing folder");
+    for taken in ["readme.txt", "README (2).txt"] {
+        fs::write(fixture.path("Harbor").join(taken), b"mine").expect("a taken name");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Site.tar.gz");
+    test.activate("extract-all", None);
+    let frame = test.wait_for_dialog("the Extract dialog");
+    wait_until("the check", || {
+        texts(&frame).iter().any(|text| text.contains(" unpacked"))
+    });
+    descendants::<gtk::Entry>(&frame)[0].set_text(&fixture.path("Harbor").display().to_string());
+    press(&frame, "Extract");
+
+    super::file_ops_support::cancel_conflicts(&test);
+
+    wait_until("the message", || {
+        test.shown_dialog()
+            .is_some_and(|dialog| dialog.title() == "Some items were renamed or not extracted")
+    });
+    let message = test.shown_dialog().expect("the message");
+    let expected = "These names may not work in this location, so they were changed:\n\n\
+                    \u{200e}\u{2068}tide.txt\u{2069} → \u{2068}tide (2).txt\u{2069}\n\n\
+                    These items were not extracted:\n\n\
+                    hosts (a link, which is only extracted into a new folder)";
+    assert!(
+        texts(&message).iter().any(|text| text == expected),
+        "{:?}",
+        texts(&message)
+    );
+    press(&message, "OK");
+    assert!(fixture.path("Harbor/tide (2).txt").is_file());
+    assert_eq!(
+        fs::read(fixture.path("Harbor/readme.txt")).expect("kept"),
+        b"mine"
+    );
+}
+
+/// In the message a right-to-left name stays in its place: the archive's
+/// name is left of the arrow and the new one right of it.
+///
+/// parity: ARC-014
+#[gtk::test]
+fn right_to_left_names_do_not_turn_the_arrow_around() {
+    let folder = ExtractedFolder {
+        uri: "smb://nas/media/Site".to_owned(),
+        name: "Site".to_owned(),
+        archive_uri: "smb://nas/media/Site.tar.gz".to_owned(),
+        destination_uri: "smb://nas/media".to_owned(),
+        summary: ExtractionSummary::default(),
+        left_out: Vec::new(),
+        renamed: vec![RenamedMember {
+            name: "\u{5d9}\u{5dd}:1".to_owned(),
+            new_path: "\u{5d9}\u{5dd}_1".to_owned(),
+        }],
+    };
+    let (_, text) = extraction_changes(&folder, &[], true).expect("a message");
+    let line = text.lines().last().expect("a line");
+    let label = gtk::Label::new(Some(line));
+    let layout = label.layout();
+    let left_of = |place: usize| {
+        let index = i32::try_from(place).expect("a short line");
+        let position = layout.index_to_pos(index);
+        position.x().min(position.x() + position.width())
+    };
+    let arrow = left_of(line.find('→').expect("the arrow"));
+
+    assert!(
+        left_of(line.find('\u{5d9}').expect("the old name")) < arrow,
+        "{line}"
+    );
+    assert!(
+        left_of(line.rfind('\u{5d9}').expect("the new name")) > arrow,
+        "{line}"
+    );
 }
 
 /// The message about renamed items and items left out is one dialog, whose
@@ -874,13 +971,13 @@ fn renamed_items_and_items_left_out_share_one_message() {
         renamed: (0..30)
             .map(|number| RenamedMember {
                 name: format!("logs/10:{number}.txt"),
-                new_name: format!("10_{number}.txt"),
+                new_path: format!("logs/10_{number}.txt"),
             })
             .collect(),
     };
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let (title, text) = extraction_changes(&folder, &[]).expect("a message");
+    let (title, text) = extraction_changes(&folder, &[], true).expect("a message");
 
     test.window.show_result_dialog(title, &text);
 

@@ -111,9 +111,16 @@ pub fn lift_single_folder(extracted: ExtractedFolder) -> ExtractedFolder {
             Ok(()) => {
                 // The folder is empty now; one left behind holds nothing.
                 let _ = aside.delete(gio::Cancellable::NONE);
+                let mut renamed = extracted.renamed;
+                for item in &mut renamed {
+                    // Every item was in the lone folder, or is that folder.
+                    let below = item.new_path.strip_prefix(&inner_name).unwrap_or_default();
+                    item.new_path = format!("{name}{below}");
+                }
                 return ExtractedFolder {
                     uri: target.uri().to_string(),
                     name,
+                    renamed,
                     ..extracted
                 };
             }

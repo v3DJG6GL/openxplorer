@@ -613,7 +613,7 @@ fn copy_five_namesakes(
     let (src, dst) = (folders.source(), folders.destination());
     let names: Vec<String> = (0..5).map(|number| format!("{number}/plan.txt")).collect();
     for name in &names {
-        write(&src.join(name), name[..1].as_bytes());
+        write(&src.join(name), &name.as_bytes()[..1]);
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let scan = scan(TransferMode::Copy, &src, &names, &dst);

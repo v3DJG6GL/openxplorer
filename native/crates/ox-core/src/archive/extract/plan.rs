@@ -113,6 +113,9 @@ pub enum LeftOutMemberReason {
     /// ([`super::ExtractedFolder::renamed`]), which its target does not
     /// have.
     LinkToRenamedItem,
+    /// A link to or through an item that was left out itself, such as
+    /// another link.
+    LinkToLeftOutItem,
     /// A link the destination could not create, such as a share that
     /// cannot store links.
     LinkNotCreated,
@@ -223,6 +226,8 @@ pub(super) struct ExtractionPlan {
     pub(super) members: Vec<PlannedMember>,
     pub(super) summary: ExtractionSummary,
     pub(super) left_out: Vec<(usize, LeftOutMember)>,
+    /// The paths of those members.
+    pub(super) left_out_paths: HashSet<PathId>,
     /// The destination's rules, by which a link's target is checked while
     /// unpacking.
     pub(super) names: NameRules,
@@ -324,6 +329,7 @@ pub(super) fn plan(
         members: planned,
         summary,
         left_out,
+        left_out_paths,
         names,
         renames,
     })
@@ -444,6 +450,7 @@ pub(super) fn plan_selected(
         members: planned,
         summary,
         left_out: Vec::new(),
+        left_out_paths: HashSet::new(),
         names,
         renames: Renames::default(),
     })
@@ -791,10 +798,11 @@ impl ArchivePaths {
             .map(|(index, path)| (PathId(index), path))
     }
 
-    /// The path `id` as the archive writes it: `profile/dir\.name`.
-    pub(super) fn full_name(&self, id: PathId) -> String {
-        let folders = std::iter::successors(Some(self.path(id)), |path| path.folder.map(|id| self.path(id)));
-        let mut segments: Vec<&str> = folders.map(|path| path.segment.as_str()).collect();
+    /// The path `id`, `profile/dir\.name`, with each segment as `name`
+    /// gives it for the item and what the archive calls it.
+    pub(super) fn full_name<'a>(&'a self, id: PathId, name: impl Fn(PathId, &'a str) -> &'a str) -> String {
+        let folders = std::iter::successors(Some(id), |id| self.path(*id).folder);
+        let mut segments: Vec<&str> = folders.map(|id| name(id, &self.path(id).segment)).collect();
         segments.reverse();
         segments.join("/")
     }

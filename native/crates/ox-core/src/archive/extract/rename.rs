@@ -22,33 +22,36 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 
 use super::plan::{check_segment, ArchivePaths, NameRules, PathId, PathKey, PathKind};
-use crate::archive::member_names::shown_member_name;
 use crate::archive::ArchiveError;
 use crate::location::{fitted_name, kept_both_name, ItemKind};
 use crate::transfer::{storable_name, Cancellation};
 
-/// An item extracted under another name than the archive gives it, as a
-/// message may show it ([`shown_member_name`]).
+/// An item extracted under another name than the archive gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamedMember {
     /// Its path in the archive: `profile/dir\.name`.
     pub name: String,
+    /// Its path in the extracted folder: `profile/dir_.name`. A top folder
+    /// lifted out of it (ARC-025) still starts it, under the name it got.
+    pub new_path: String,
+}
+
+impl RenamedMember {
     /// Its name in the extracted folder: `dir_.name`.
-    pub new_name: String,
+    pub fn new_name(&self) -> &str {
+        self.new_path.rsplit('/').next().unwrap_or_default()
+    }
 }
 
 /// The new names of one extraction; none on a destination that stores
 /// every name of the archive.
 #[derive(Debug, Default)]
 pub(super) struct Renames {
-    /// The archive's paths, by the archive's own names; empty when
-    /// `new_names` is.
+    /// The archive's paths, by the archive's own names.
     paths: ArchivePaths,
     /// The items that get a new name, in the order the archive first
     /// mentions them.
     new_names: BTreeMap<PathId, String>,
-    /// The names those items have in the archive.
-    old_names: HashSet<String>,
 }
 
 impl Renames {
@@ -69,7 +72,10 @@ impl Renames {
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         if names == NameRules::Linux && !into_existing {
-            return Ok(Self::default());
+            return Ok(Self {
+                paths,
+                new_names: BTreeMap::new(),
+            });
         }
         let mut given = GivenNames::default();
         let mut waiting = Vec::new();
@@ -95,18 +101,7 @@ impl Renames {
             check_segment(&new_name, names)?;
             new_names.insert(id, new_name);
         }
-        if new_names.is_empty() {
-            return Ok(Self::default());
-        }
-        let old_names = new_names
-            .keys()
-            .map(|id| paths.path(*id).segment.clone())
-            .collect();
-        Ok(Self {
-            paths,
-            new_names,
-            old_names,
-        })
+        Ok(Self { paths, new_names })
     }
 
     /// Gives the items along the archive path `segments` their new names.
@@ -123,76 +118,41 @@ impl Renames {
         }
     }
 
-    /// ARC-016: true when the target `target` of the link with the archive
-    /// path `link` leads to or through a renamed item, whose new name the
-    /// target does not have. Behind another link of the archive the items
-    /// are not followed: there, any renamed item's old name counts.
-    pub(super) fn are_on_the_way(&self, link: &str, target: &str) -> bool {
-        if self.new_names.is_empty() {
-            return false;
-        }
-        let mut folders = self.ids_along(link);
-        folders.pop();
-        let mut is_behind_link = false;
-        for component in target.split('/') {
-            match component {
-                "" | "." => {}
-                // Above the extracted folder the target is unsafe instead.
-                ".." => {
-                    if folders.pop().is_none() {
-                        return false;
-                    }
-                }
-                name if is_behind_link => {
-                    if self.old_names.contains(name) {
-                        return true;
-                    }
-                }
-                name => {
-                    let Some(id) = self.paths.find(folders.last().copied(), name) else {
-                        return false;
-                    };
-                    if self.new_names.contains_key(&id) {
-                        return true;
-                    }
-                    is_behind_link = self.paths.path(id).kind == PathKind::Link;
-                    folders.push(id);
-                }
-            }
-        }
-        false
+    /// The archive's paths, by the archive's own names.
+    pub(super) fn paths(&self) -> &ArchivePaths {
+        &self.paths
+    }
+
+    /// Whether the item `id` is extracted under a new name.
+    pub(super) fn has_new_name(&self, id: PathId) -> bool {
+        self.new_names.contains_key(&id)
     }
 
     /// Forgets the new name of the link with the archive path `link`, which
     /// was left out while unpacking.
     pub(super) fn leave_out(&mut self, link: &str) {
-        if let Some(id) = self.ids_along(link).last() {
-            self.new_names.remove(id);
+        if let Some(id) = self.id_of(link) {
+            self.new_names.remove(&id);
         }
     }
 
     /// The renamed items themselves, not what is below a renamed folder.
     pub(super) fn list(&self) -> Vec<RenamedMember> {
         self.new_names
-            .iter()
-            .map(|(id, new_name)| RenamedMember {
-                name: shown_member_name(&self.paths.full_name(*id)),
-                new_name: shown_member_name(new_name),
+            .keys()
+            .map(|id| RenamedMember {
+                name: self.paths.full_name(*id, |_, segment| segment),
+                new_path: self.paths.full_name(*id, |id, segment| {
+                    self.new_names.get(&id).map_or(segment, String::as_str)
+                }),
             })
             .collect()
     }
 
-    /// The items along the archive path `name`, the topmost first; empty
-    /// when nothing is renamed.
-    fn ids_along(&self, name: &str) -> Vec<PathId> {
-        let mut ids: Vec<PathId> = Vec::new();
-        for segment in name.trim_end_matches('/').split('/') {
-            let Some(id) = self.paths.find(ids.last().copied(), segment) else {
-                break;
-            };
-            ids.push(id);
-        }
-        ids
+    /// The item with the archive path `name`.
+    pub(super) fn id_of(&self, name: &str) -> Option<PathId> {
+        let mut segments = name.trim_end_matches('/').split('/');
+        segments.try_fold(None, |folder, segment| self.paths.find(folder, segment).map(Some))?
     }
 }
 

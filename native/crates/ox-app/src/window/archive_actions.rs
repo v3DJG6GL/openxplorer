@@ -385,7 +385,10 @@ impl BrowserWindow {
                     let lifted = gio::spawn_blocking(move || lift_single_folder(extracted)).await;
                     let lifted = lifted.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
                     self.remember_extraction(&lifted.uri);
-                    return Ok((extraction_success_text(&lifted), extraction_changes(&lifted, &[])));
+                    return Ok((
+                        extraction_success_text(&lifted),
+                        extraction_changes(&lifted, &[], true),
+                    ));
                 }
                 Err(error) => return Err(error),
             }

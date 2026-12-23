@@ -37,6 +37,7 @@
 
 mod lift;
 mod limits;
+mod links;
 mod output;
 mod plan;
 pub(super) use plan::{check_link_target, is_readable_link, NameRules};
@@ -331,12 +332,12 @@ impl ZipExtractor {
         };
         let mut summary = plan.summary;
         let links_left_out = unpacked.left_out.len();
-        // Named in archive order, whether the plan or unpacking left
-        // them out.
         let mut renames = plan.renames;
         for (index, _) in &unpacked.left_out {
             renames.leave_out(&archive.members()[*index].name);
         }
+        // Named in archive order, whether the plan or unpacking left
+        // them out.
         let mut left_out = plan.left_out;
         left_out.extend(unpacked.left_out);
         left_out.sort_by_key(|(index, _)| *index);

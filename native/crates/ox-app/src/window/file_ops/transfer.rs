@@ -346,6 +346,7 @@ impl BrowserWindow {
             None => None,
         };
         context.journal = journal.as_ref().map(JournalRun::journal);
+        context.temporary_sources = extracted_from.is_some();
         let mark = mark_unfinished(Some(&destination));
         let outcome = self.run_and_ask(&scan, &context).await;
         drop(mark);
