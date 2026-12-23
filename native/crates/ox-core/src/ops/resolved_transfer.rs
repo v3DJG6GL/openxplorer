@@ -27,6 +27,11 @@
 //!   (XFER-009, XFER-010). A cancelled or failed copy leaves the
 //!   old file as it was. That replaced file is gone, so Undo says it
 //!   can't bring it back and leaves its replacement in place.
+//! - Two items that meet one existing item, from two folders or merged
+//!   ones, or `A.txt` and `a.txt` where the destination takes them for one:
+//!   Replace is about the item that was there, so the first one replaces
+//!   it, and the second, which would replace the first, fails and stays
+//!   where it is (XFER-009).
 //!
 //! The items without a conflict go first, before the user answers
 //! ([`run_free_items`]), as Windows queues the conflicts "to the end of
@@ -63,7 +68,7 @@ use super::run_transfer::{
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
-use crate::transfer::{planned_child, ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{planned_child, Arrivals, ListedFiles, SourceChange, Unreadable};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
@@ -103,6 +108,8 @@ pub struct FreeItemsDone {
     /// How far the whole transfer is, which the answered items go on
     /// from.
     job: JobProgress,
+    /// What the steps so far put at the destination.
+    arrivals: Arrivals,
 }
 
 impl FreeItemsDone {
@@ -322,7 +329,8 @@ impl<'a> Run<'a> {
         let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
-        });
+        })
+        .with_arrivals(earlier.arrivals);
         Self {
             scan,
             answers,
@@ -406,6 +414,7 @@ impl<'a> Run<'a> {
             before: self.before,
             removed_folders: self.removed_folders,
             job,
+            arrivals: self.engine.arrivals().clone(),
         }
     }
 
@@ -557,8 +566,17 @@ impl<'a> Run<'a> {
             && is_file(&existing)
             && is_file(&GioNode::new(&item.uri));
         let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin;
-        let keepable =
-            recycles && both_files && path.is_some() && existing.can_trash(Some(cancel)).unwrap_or(false);
+        // An item this transfer put there is not the one to replace: the
+        // engine refuses it, and asks about the incoming one.
+        let is_own = || {
+            let identity = existing.info(Some(cancel)).ok().and_then(|info| info.identity);
+            self.engine.arrivals().holds(&existing, identity, cancel)
+        };
+        let keepable = recycles
+            && both_files
+            && path.is_some()
+            && !is_own()
+            && existing.can_trash(Some(cancel)).unwrap_or(false);
         let (true, Some(path)) = (keepable, path) else {
             let part = run_on_engine(&mut self.engine, &request(ConflictPolicy::Replace), self.context)?;
             // Only what the engine really overwrote: a name found free by

@@ -8690,7 +8690,7 @@ native_note = "Implemented in native/crates/ox-core/src/transfer/conflicts.rs wi
 id = "XFER-009"
 area = "XFER"
 title = "Replace overwrites files and merges folders"
-behaviour = "With 'replace', a completed staged file overwrites the existing file through the backend's explicit overwrite move. Same-name folders merge recursively and keep destination-only children. A file/folder name clash is left untouched with 'A file and folder have the same name. Rename or remove one of them, then try again.' Other types fail with 'This item type cannot be replaced automatically.'"
+behaviour = "With 'replace', a completed staged file overwrites the existing file through the backend's explicit overwrite move. Same-name folders merge recursively and keep destination-only children. A file/folder name clash is left untouched with 'A file and folder have the same name. Rename or remove one of them, then try again.' Other types fail with 'This item type cannot be replaced automatically.' An item the same run put there is never replaced: of two selected items that meet one existing item (one name from two folders, or A.txt and a.txt where the destination takes them for one), the first replaces it and the second fails with 'An item named “<name>” already exists. Nothing was overwritten.' and keeps its original."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -8712,7 +8712,7 @@ python_tests = [
 ]
 bridge = ["operate"]
 native = "done"
-native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (Replacement: explicit overwrite move, recursive folder merge keeping destination-only children, type mismatch and other types refused with the Python messages). Tests: native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/conflicts.rs, native/crates/ox-core/tests/transfer_cases/gio_integration.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/gio_node_cases/local_adapter.rs."
+native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (Replacement: explicit overwrite move, recursive folder merge keeping destination-only children, type mismatch and other types refused with the Python messages) and native/crates/ox-core/src/transfer/arrivals.rs (what the run put there). Tests: native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/case_twins.rs, native/crates/ox-core/tests/ops_name_conflicts.rs, native/crates/ox-core/tests/ops_restore_conflicts.rs, native/crates/ox-core/tests/transfer_cases/conflicts.rs, native/crates/ox-core/tests/transfer_cases/gio_integration.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/gio_node_cases/local_adapter.rs."
 
 [[feature]]
 id = "XFER-010"

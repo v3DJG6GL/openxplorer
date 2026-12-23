@@ -730,6 +730,63 @@ fn replace_overwrites_the_newer_file_when_chosen() {
     assert_eq!(overwritten, &[file_uri(&notes)]);
 }
 
+/// Two items deleted from one folder under two of its addresses, one
+/// through a symbolic link, meet one newer file, as `A.txt` and `a.txt` do
+/// where case does not count: Replace is about the newer file, so the
+/// first item replaces it, and the second never replaces the first. It
+/// stays in the Recycle Bin, and Undo brings everything back.
+///
+/// parity: OPS-041, OPS-028, XFER-009
+#[test]
+fn a_restored_item_is_not_replaced_by_the_next_one() {
+    let _recycle_bin = use_recycle_bin();
+    for replaced_files in [ReplacedFiles::Overwrite, ReplacedFiles::RecycleBin] {
+        let temp = tempfile::tempdir().unwrap();
+        let (folder, alias) = (temp.path().join("folder"), temp.path().join("alias"));
+        fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+        let paths = [folder.join("notes.txt"), alias.join("notes.txt")];
+        let uris = paths.each_ref().map(|path| {
+            fs::write(
+                path,
+                path.parent().unwrap().file_name().unwrap().as_encoded_bytes(),
+            )
+            .unwrap();
+            trash(&[path]);
+            recycled_from(path, 1)[0].uri.clone()
+        });
+        fs::write(&paths[0], b"newer").unwrap();
+        let context = OperationContext {
+            replaced_files,
+            ..OperationContext::default()
+        };
+
+        let outcome = restore(&scan(&uris), &[Resolution::Replace; 2], &context);
+
+        assert_eq!(outcome.result.done, uris[..1], "{replaced_files:?}");
+        assert_eq!(
+            outcome.result.errors,
+            ["notes.txt: An item named “notes.txt” already exists here. It was left in the Recycle Bin."]
+        );
+        assert_eq!(fs::read(&paths[0]).unwrap(), b"folder");
+        assert_eq!(
+            recycled_from(&paths[1], 1).len(),
+            1,
+            "the second item stays there"
+        );
+        let undone = block_on(reverse(&outcome.undo.unwrap(), &context, |_| {})).expect("an undo");
+        if replaced_files == ReplacedFiles::RecycleBin {
+            assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+            assert_eq!(fs::read(&paths[0]).unwrap(), b"newer");
+        }
+        assert_eq!(
+            recycled_from(&paths[0], 1).len(),
+            1,
+            "Undo put the first item back"
+        );
+    }
+}
+
 /// With the switch off, a restore cancelled before the swap leaves the
 /// newer file as it was and the item in the Recycle Bin.
 ///

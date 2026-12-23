@@ -18,6 +18,10 @@
 //!   puts the second in the first one's place, and the first goes back to
 //!   the Recycle Bin; of several answered Replace for one name, the last
 //!   one is restored.
+//! - Two items answered Replace whose places only turn out to be one, as
+//!   `A.txt` and `a.txt` where case does not count: the first replaces the
+//!   item that was there, and the second stays in the Recycle Bin rather
+//!   than replace the first ([`Arrivals`]).
 //! - Skip leaves the item in the Recycle Bin and says nothing more, as
 //!   in Windows.
 //! - With [`ReplacedFiles::RecycleBin`] (the default, the owner's
@@ -66,7 +70,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{is_same_file, Arrivals, Cancellation, Node, SourceChange, TransferMode};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -446,11 +450,7 @@ pub async fn tell_taken_items(
                 uri: &uri,
                 more_items: false,
             };
-            let taken = OpsError::Exists(crate::i18n::format_message(
-                "An item named “{name}” already exists here. It was left in the Recycle Bin.",
-                &[("name", &name)],
-            ));
-            questions.tell(&mut so_far.outcome.result, asked, &taken);
+            questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
         }
         Ok(so_far)
     })
@@ -482,6 +482,10 @@ pub async fn restore_answered_items(
             return Ok(so_far);
         }
         let mut questions = ItemQuestions::new(&context, TransferMode::Move).skipping_all(so_far.skip_all);
+        // What these answers put in place. The user saw none of it when
+        // they answered, unlike the items restored before the question.
+        let mut arrivals = Arrivals::default();
+        let identity = |item: &GioNode| item.info(None).ok().and_then(|info| info.identity);
         'answers: for resolution in [Resolution::KeepBoth, Resolution::Replace] {
             for item in &scan.items {
                 let PlannedKind::Conflict(index) = item.kind else {
@@ -504,7 +508,13 @@ pub async fn restore_answered_items(
                     uri: &item.uri,
                     more_items: true,
                 };
+                let existing = GioNode::new(&conflict.existing_uri);
                 match resolution {
+                    Resolution::Replace
+                        if arrivals.holds(&existing, identity(&existing), &context.cancel) =>
+                    {
+                        questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
+                    }
                     Resolution::KeepBoth => {
                         let restored = questions.run(&mut so_far.outcome.result, asked, || {
                             keep_both(item, conflict, &context)
@@ -512,6 +522,10 @@ pub async fn restore_answered_items(
                         so_far.add(&item.uri, restored);
                     }
                     _ => replace(item, conflict, &context, &mut so_far, &mut questions),
+                }
+                if let Some((_, restored)) = so_far.placed.last().filter(|(uri, _)| *uri == item.uri) {
+                    let restored = GioNode::new(restored);
+                    arrivals.add(&restored, identity(&restored));
                 }
                 if so_far.cancelled() {
                     break 'answers;
@@ -573,15 +587,13 @@ fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<S
     let entry = entry_from_info(&item, &info);
     let name = entry.trash_orig_path.as_deref().map_or(entry.name, path_name);
     let target = target_in(&gio::File::for_uri(folder), &name)?;
-    let taken = || {
-        OpsError::Exists(crate::i18n::format_message(
-            "An item named “{name}” already exists here. It was left in the Recycle Bin.",
-            &[("name", &name)],
-        ))
-    };
-    move_out(&item, &target, context, taken, |target| {
-        recreate_original_folder(target, context)
-    })
+    move_out(
+        &item,
+        &target,
+        context,
+        || taken_here(&name),
+        |target| recreate_original_folder(target, context),
+    )
 }
 
 /// Restores the item of `conflict` under the first free "name (N)" name
@@ -837,6 +849,14 @@ impl KeptFile {
             ))),
         }
     }
+}
+
+/// The refusal to restore an item onto the taken name `name`.
+fn taken_here(name: &str) -> OpsError {
+    OpsError::Exists(crate::i18n::format_message(
+        "An item named “{name}” already exists here. It was left in the Recycle Bin.",
+        &[("name", name)],
+    ))
 }
 
 /// The refusal when the kept-both name `name` was taken after it was

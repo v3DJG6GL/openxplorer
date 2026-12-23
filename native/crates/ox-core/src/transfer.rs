@@ -13,7 +13,8 @@
 //!   XFER-003: it reports any it cannot remove, with its location.
 //! - XFER-007: publishing never overwrites a name that appeared meanwhile.
 //! - XFER-009 and XFER-010: Replace never loses the existing item before
-//!   the new one is installed.
+//!   the new one is installed, and never replaces an item the same run put
+//!   there.
 //! - XFER-011: a move is a native rename wherever the backend can do one.
 //!   XFER-013: elsewhere (another filesystem, share or device) the move is
 //!   refused and the source kept, unless the user agreed to finish such
@@ -30,6 +31,7 @@
 //! | `request` | Validating a run's request: its operation, items and destination folder |
 //! | `batch` | What a run does with each item, and the settings its items share |
 //! | `conflicts` | Skip, Keep both and Replace: the destination name |
+//! | `arrivals` | What the run put at the destination, which Replace leaves alone |
 //! | `share_listing` | One listing in place of a question per item on an SMB share |
 //! | `staged_copy` | Staging, publishing and device checks for one copy |
 //! | `copy` | The recursive copy into staging (`_copy`) |
@@ -69,6 +71,7 @@
 //! to its `tests/archive_*.rs`. Native backend limitations are documented
 //! in [`crate::gio_node`].
 
+mod arrivals;
 mod batch;
 mod cancellation;
 mod commit;
@@ -103,6 +106,7 @@ mod throttle;
 mod types;
 mod unstorable;
 
+pub(crate) use arrivals::Arrivals;
 pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
 pub(crate) use commit::is_same_file;
