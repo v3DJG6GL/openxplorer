@@ -65,7 +65,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{are_hard_links, Cancellation, Node, SourceChange, TransferMode};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -781,7 +781,8 @@ fn restore_over(
         .protection
         .check_tree(&source, existing, &context.cancel, SourceChange::Kept)?;
     context.cancel.check()?;
-    if is_same_file(&source, existing, &context.cancel)? {
+    let cancel = Some(&context.cancel);
+    if are_hard_links(&source, &source.info(cancel)?, existing, &existing.info(cancel)?)? {
         source.delete()?;
     } else {
         // One rename: it either happens whole or not at all.

@@ -4,9 +4,11 @@
 //! `TransferTests` in `v2.0.0:desktop/tests/test_operations.py`.
 
 use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeKind, TransferError, MAX_DEPTH};
+use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeInfo, NodeKind, TransferError, MAX_DEPTH};
 
 use crate::transfer_support::{
     local::{self, LocalNode, Provider},
@@ -156,4 +158,118 @@ fn a_deep_move_merge_is_bounded_even_without_a_write_guard() {
     assert!(result.errors[0].contains("nesting"));
     assert_eq!(read(&source_nested.join("incoming")), "incoming");
     assert_eq!(read(&target_nested.join("original")), "original");
+}
+
+/// A share that does not say who an item is. `other`, a link to its
+/// folder, stands for the folder's second address, which nothing tells.
+struct TwoAddresses {
+    other: PathBuf,
+    /// The second address is a mount of its own: no item is renamed from
+    /// it to the other one, and it does not notice at once that one is
+    /// gone. Otherwise a rename onto a taken name removes what has the
+    /// name first, as libsmbclient does.
+    own_mount: bool,
+}
+
+impl Provider for TwoAddresses {
+    fn path(&self, _node: &LocalNode) -> Option<PathBuf> {
+        None
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        Ok(NodeInfo {
+            identity: None,
+            ..node.local_info(cancel)?
+        })
+    }
+
+    /// Keeps the date, as the backends do.
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        node.local_copy_file(target, cancel, progress)?;
+        let modified = fs::metadata(node.local_path())?.modified()?;
+        fs::File::options()
+            .write(true)
+            .open(local::local_path_of(target))?
+            .set_modified(modified)?;
+        Ok(())
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if self.own_mount && node.local_path().starts_with(&self.other) {
+            return Err(TransferError::NotSupported("Native move unsupported.".into()));
+        }
+        node.local_move_native(target, cancel)
+    }
+
+    fn replace_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        fs::remove_file(local::local_path_of(target))?;
+        node.local_replace_native(target, cancel)
+    }
+
+    fn flush(
+        &self,
+        _node: &LocalNode,
+        _published: &[ox_core::transfer::ItemIdentity],
+    ) -> Result<(), TransferError> {
+        Ok(())
+    }
+}
+
+/// A file moved onto itself on a share that shows its folder under two
+/// addresses is still there afterwards, and the user is told; so it is
+/// where the move is finished by copying. Two files alike in size and date
+/// are replaced as any others.
+///
+/// parity: XFER-009, XFER-013, OPS-028
+#[test]
+fn a_file_of_a_share_never_replaces_itself_under_another_address() {
+    for own_mount in [false, true] {
+        let fixture = Fixture::new();
+        let file = fixture.destination_folder.join("plan.txt");
+        write(&file, "the only copy");
+        let provider = Arc::new(TwoAddresses {
+            other: fixture.root.join("other"),
+            own_mount,
+        });
+        symlink(&fixture.destination_folder, &provider.other).unwrap();
+        let mut engine = fixture
+            .engine(Arc::clone(&provider) as Arc<dyn Provider>)
+            .with_move_by_copying_question(|_| true);
+        let replace = Request::Move(ConflictPolicy::Replace);
+
+        let itself = fixture.run(&mut engine, &[&provider.other.join("plan.txt")], replace);
+
+        assert_eq!(itself.errors.len(), 1, "{own_mount}: {itself:?}");
+        assert!(itself.done.is_empty(), "{own_mount}: {itself:?}");
+        assert_eq!(list(&fixture.destination_folder), ["plan.txt"]);
+        assert_eq!(read(&file), "the only copy", "{own_mount}");
+
+        let another = fixture.source_folder.join("plan.txt");
+        write(&another, "another one!!");
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let options = fs::File::options().write(true).open(&another).unwrap();
+        options.set_modified(modified).unwrap();
+        let moved = fixture.run(&mut engine, &[&another], replace);
+
+        assert!(moved.errors.is_empty(), "{own_mount}: {moved:?}");
+        assert_eq!(list(&fixture.destination_folder), ["plan.txt"]);
+        assert_eq!(read(&file), "another one!!");
+        assert!(list(&fixture.source_folder).is_empty());
+    }
 }

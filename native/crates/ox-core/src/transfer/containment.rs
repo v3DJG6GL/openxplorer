@@ -8,12 +8,13 @@
 //! be proven identical, such as two host names for one server, are caught
 //! during the copy by the staging-name check in `copy.rs`.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 
 use super::error::TransferError;
-use super::node::Node;
+use super::node::{ItemIdentity, Node};
 use crate::location::split_location;
 
 /// Rejects placing the folder `source` inside itself or one of its
@@ -49,6 +50,23 @@ fn resolved_paths_nest(source: &dyn Node, destination_folder: &dyn Node) -> bool
     };
     // A component-wise prefix: the same folder or a descendant.
     resolve_links(&folder_path).starts_with(resolve_links(&source_path))
+}
+
+/// True when `first` and `second` have local paths and are one folder: a
+/// folder, its symbolic links and its bind mounts are.
+pub(crate) fn is_same_folder(first: &dyn Node, second: &dyn Node) -> bool {
+    let resolved = |folder: &dyn Node| std::fs::canonicalize(folder.path()?).ok();
+    let is_same_path = resolved(first).is_some_and(|path| resolved(second) == Some(path));
+    is_same_path || folder_identity(first).is_some_and(|identity| folder_identity(second) == Some(identity))
+}
+
+/// Which local folder `folder`, or the link to one, leads to.
+pub(crate) fn folder_identity(folder: &dyn Node) -> Option<ItemIdentity> {
+    let metadata = std::fs::metadata(folder.path()?).ok()?;
+    Some(ItemIdentity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    })
 }
 
 /// True when `destination_folder`'s URI is `source`'s URI or below it, on

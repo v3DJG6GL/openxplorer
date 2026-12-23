@@ -15,16 +15,19 @@
 //!   keeping destination-only items, and overwrites files only through the
 //!   backend's explicit overwrite move. A file/folder type mismatch is left
 //!   untouched rather than deleting a tree as a side effect of a batch
-//!   choice.
+//!   choice. An item never replaces itself, whatever address it came by:
+//!   removing the "source" would delete the only copy.
 //! - XFER-010: where one-step overwrite is unsupported (MTP), the old file
 //!   is renamed aside to an unguessable backup name, the new one installed,
 //!   and the old name restored if installing fails. These renames are not
 //!   interruptible: a device can finish a rename after the client stopped
 //!   waiting, and stopping midway would leave the public name empty.
 
-use std::fs::File;
+use std::fs::{self, File};
+use std::os::unix::fs::MetadataExt;
 
 use super::cancellation::Cancellation;
+use super::containment::folder_identity;
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::modes::{
@@ -32,7 +35,7 @@ use super::modes::{
     PRIVATE_DIRECTORY_MODE,
 };
 use super::names::{backup_name, child_node};
-use super::node::{Node, NodeKind, WriteGuard};
+use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 
 /// Attempts to find a free backup name before giving up.
 const BACKUP_NAME_ATTEMPTS: usize = 100;
@@ -208,6 +211,7 @@ impl Replacement<'_> {
             .map(|()| false);
         };
         let incoming = source.info(Some(self.cancel))?;
+        let are_hard_links = are_hard_links(source, &incoming, destination, &existing)?;
         match (incoming.kind, existing.kind) {
             (NodeKind::Directory, NodeKind::Directory) => {
                 self.merge(source, destination, modes, depth).map(|()| true)
@@ -223,9 +227,15 @@ impl Replacement<'_> {
                 // changes nothing and still reports success, which would
                 // leave the source in place. The destination already holds
                 // the file, so only the source name goes, as the move asked.
-                let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
-                if same_file {
+                if are_hard_links {
                     return source.delete().map(|()| true);
+                }
+                // A backend that does not say who an item is (a share): two
+                // items it describes alike may be one, under two addresses.
+                // Replacing it in one step could delete it; moved aside, it
+                // is missing as the source, and is put back.
+                if incoming.identity.is_none() && incoming == existing {
+                    return replace_via_backup(source, destination, self.cancel).map(|()| true);
                 }
                 self.overwrite(source, destination).map(|()| true)
             }
@@ -273,22 +283,59 @@ impl Replacement<'_> {
     }
 }
 
-/// True when `source` and `destination` are two names of one file: both
-/// report the same device and inode. A backend that reports no identity
-/// never counts as the same file.
+/// The refusal of an item that would replace itself (OPS-028).
+pub(crate) fn replaces_itself() -> TransferError {
+    TransferError::failed(crate::i18n::gettext("An item cannot replace itself."))
+}
+
+/// True when `source` and `destination`, which `incoming` and `existing`
+/// describe, are two names of one file (hard links), so that the file
+/// stays when `source` is deleted. A backend that reports no device and
+/// inode never has one file twice here.
 ///
 /// # Errors
 ///
-/// A failure to query either item.
-pub(crate) fn is_same_file(
+/// They are one item, and not shown to be two names of it: one entry of a
+/// folder under two addresses (a bind mount, a link to its folder, a
+/// folder that ignores case), whose deletion would delete the item.
+pub(crate) fn are_hard_links(
     source: &dyn Node,
+    incoming: &NodeInfo,
     destination: &dyn Node,
-    cancel: &Cancellation,
+    existing: &NodeInfo,
 ) -> Result<bool, TransferError> {
-    let Some(source_identity) = source.info(Some(cancel))?.identity else {
+    if incoming.identity.is_none() || incoming.identity != existing.identity {
         return Ok(false);
+    }
+    if incoming.kind != NodeKind::Directory && are_two_entries(source, destination) {
+        return Ok(true);
+    }
+    Err(replaces_itself())
+}
+
+/// Whether the names `source` and `destination` of one file are certainly
+/// two: the file has several, and they are in two folders, or their folder
+/// lists both.
+fn are_two_entries(source: &dyn Node, destination: &dyn Node) -> bool {
+    let links = source
+        .path()
+        .and_then(|path| fs::symlink_metadata(path).ok())
+        .map_or(0, |metadata| metadata.nlink());
+    let (Some(folder), Some(other)) = (source.parent(), destination.parent()) else {
+        return false;
     };
-    Ok(destination.info(Some(cancel))?.identity == Some(source_identity))
+    let identities = folder_identity(folder.as_ref()).zip(folder_identity(other.as_ref()));
+    let Some((folder_identity, other_identity)) = identities.filter(|_| links > 1) else {
+        return false;
+    };
+    let names = [source.name(), destination.name()];
+    folder_identity != other_identity
+        || names[0] != names[1]
+            && folder.children(None).is_ok_and(|children| {
+                names
+                    .iter()
+                    .all(|name| children.iter().any(|child| child.name() == *name))
+            })
 }
 
 /// XFER-010: replaces a file on backends such as MTP using reversible
@@ -437,3 +484,6 @@ fn reserve_backup_name(parent: &dyn Node, cancel: &Cancellation) -> Result<Box<d
         "Could not reserve a temporary replacement name.",
     )))
 }
+
+#[cfg(test)]
+mod mount_tests;

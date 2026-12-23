@@ -7,6 +7,8 @@
 use std::ffi::OsStr;
 
 use super::cancellation::Cancellation;
+use super::commit::replaces_itself;
+use super::containment::is_same_folder;
 use super::error::TransferError;
 use super::names::child_node;
 use super::node::{Node, NodeKind};
@@ -90,11 +92,15 @@ impl Placement<'_> {
                 "The new name is taken too. Choose another name.",
             )));
         }
+        // What has the name may be the source under another address of its
+        // folder: a link to it or a bind mount.
+        let itself = itself || self.is_in_its_folder(source, name);
+        if self.mode == TransferMode::Move && itself {
+            return Ok(None);
+        }
         // OPS-028: Dolphin refuses to overwrite an item with itself.
         if self.policy == ConflictPolicy::Replace && itself {
-            return Err(TransferError::failed(crate::i18n::gettext(
-                "An item cannot replace itself.",
-            )));
+            return Err(replaces_itself());
         }
         match self.policy {
             // XFER-006: Skip never touches the existing item.
@@ -119,6 +125,15 @@ impl Placement<'_> {
             return Ok(false);
         }
         Ok(child_node(self.requested_folder, name)?.uri() == source.uri())
+    }
+
+    /// Whether `source` is called `name` and in the folder the user chose,
+    /// by whatever address.
+    fn is_in_its_folder(&self, source: &dyn Node, name: &OsStr) -> bool {
+        source.name() == name
+            && source
+                .parent()
+                .is_some_and(|folder| is_same_folder(folder.as_ref(), self.requested_folder))
     }
 
     /// XFER-008: the first free Windows-style duplicate name, starting at

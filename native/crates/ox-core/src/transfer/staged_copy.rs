@@ -40,7 +40,7 @@
 use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{commit_replace, publish_staged, replaces_itself, verify_installation};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -276,6 +276,9 @@ impl StagedCopy<'_> {
                 "The copy was not staged. Nothing was published.",
             ))
         })?;
+        if self.replaces_itself(stage) {
+            return Err(replaces_itself());
+        }
         let published = self.identities_to_publish(stage);
         let replaced = self
             .publish(stage, &mut modes)
@@ -291,6 +294,20 @@ impl StagedCopy<'_> {
             staging.stage = None;
         }
         Ok(replaced)
+    }
+
+    /// Whether the move this copy finishes would replace its own source,
+    /// which would then be deleted: the source's folder shows the staging
+    /// too, so it is the destination, under an address that nothing else
+    /// tells (a share mounted twice, or by its two host names).
+    fn replaces_itself(&self, stage: &Stage) -> bool {
+        self.copied.is_some()
+            && self.policy == ConflictPolicy::Replace
+            && self.source.name() == self.destination.name()
+            && self
+                .source
+                .parent()
+                .is_some_and(|folder| folder.child(&stage.root().name()).exists(Some(self.cancel)))
     }
 
     /// Where this copy is built: a same-device file copy must follow MTP

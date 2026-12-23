@@ -14154,6 +14154,10 @@ msgid "A file and folder have the same name. Rename or remove one of them, then 
 msgstr ""
 
 #: crates/ox-core/src/transfer/commit.rs
+msgid "An item cannot replace itself."
+msgstr ""
+
+#: crates/ox-core/src/transfer/commit.rs
 msgid "Could not reserve a temporary replacement name."
 msgstr ""
 
@@ -14187,10 +14191,6 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/commit.rs
 msgid "This item type cannot be replaced automatically."
-msgstr ""
-
-#: crates/ox-core/src/transfer/conflicts.rs
-msgid "An item cannot replace itself."
 msgstr ""
 
 #: crates/ox-core/src/transfer/conflicts.rs

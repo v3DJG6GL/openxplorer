@@ -26,7 +26,7 @@ use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
-    Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
+    is_same_folder, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
 
 /// What the File Conflict window shows of one side of a conflict.
@@ -240,14 +240,15 @@ fn scan_blocking(
         NodeKind::Symlink => unless_cancelled(cancel, || folder.is_directory(Some(cancel)))??,
         NodeKind::File | NodeKind::Special => false,
     };
-    // The folder's own local path, with every link resolved, so the items
-    // already in it are recognised under any of its addresses.
+    // The folder's own local path, with every link resolved.
     let destination_path = resolved_path(&folder);
     if !takes_items(is_folder, kind, destination_path.as_deref()) {
         return Err(OpsError::failed(crate::i18n::gettext(
             "Open a destination folder before pasting.",
         )));
     }
+    // Whether each source folder is the destination under another address,
+    // asked once for a paste of many items from one folder.
     let mut asked: HashMap<String, bool> = HashMap::new();
     let free_names = FreeNames::of(&folder, items.len(), cancel);
     let mut scan = ConflictScan {
@@ -261,7 +262,9 @@ fn scan_blocking(
     for (index, uri) in items.into_iter().enumerate() {
         let is_own = |parent: &str| {
             same_location(parent, &destination)
-                || is_folder_at(parent, destination_path.as_deref(), &mut asked)
+                || *asked
+                    .entry(parent.to_owned())
+                    .or_insert_with(|| is_same_folder(&GioNode::new(parent), &folder))
         };
         let own_folder = match parents {
             Some(parents) => parents[index].as_deref().is_some_and(is_own),
@@ -304,19 +307,6 @@ fn takes_items(is_folder: bool, kind: NodeKind, path: Option<&Path>) -> bool {
 /// without one (a share, a phone), which is only ever compared by address.
 fn resolved_path(node: &GioNode) -> Option<PathBuf> {
     std::fs::canonicalize(node.path()?).ok()
-}
-
-/// True when the folder at `uri` is `path`, a local folder's own path with
-/// every link resolved: a folder and its symbolic links are one folder.
-/// `asked` keeps the answer of each folder, so a paste of many items from
-/// one folder resolves that folder once.
-fn is_folder_at(uri: &str, path: Option<&Path>, asked: &mut HashMap<String, bool>) -> bool {
-    let Some(path) = path else {
-        return false;
-    };
-    *asked
-        .entry(uri.to_owned())
-        .or_insert_with(|| resolved_path(&GioNode::new(uri)).as_deref() == Some(path))
 }
 
 /// GIO leaves characters such as `:` and `+` unescaped. Match the
@@ -382,10 +372,15 @@ impl Scanner<'_> {
             }
             Err(error) => return Err(error),
         };
+        let both_folders = incoming.is_folder && present.is_folder;
         // The folder copied into itself or a folder inside it is left to
-        // the engine, which refuses it with its own message.
-        let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
-        if incoming.is_folder && present.is_folder && depth < MAX_DEPTH && !inside_itself {
+        // the engine, which refuses it with its own message. So is one that
+        // meets itself under another address, which has nothing to merge:
+        // the engine leaves it.
+        let inside_itself = existing.uri() == source.uri()
+            || is_inside(&existing.uri(), &source.uri())
+            || both_folders && is_same_folder(source, &existing);
+        if both_folders && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
             children.sort_by_cached_key(|child| child.display_name().to_lowercase());
             let free_names = FreeNames::of(&existing, children.len(), cancel);
@@ -475,6 +470,9 @@ fn facts_of(info: &NodeInfo) -> ItemFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::location::file_uri;
+    use crate::ops::{run_resolved_transfer, OperationContext};
+    use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount};
 
     fn file(size: u64, modified: u64) -> ItemFacts {
         ItemFacts {
@@ -503,6 +501,56 @@ mod tests {
         assert!(takes_items(true, NodeKind::Symlink, Some(path)));
         assert!(!takes_items(true, NodeKind::Symlink, None));
         assert!(!takes_items(false, NodeKind::Directory, Some(path)));
+    }
+
+    /// A bind mount of the destination is the destination: a move plans
+    /// nothing and a copy is `name - Copy`. A folder mounted a second time
+    /// below it is not merged into itself, which would remove its empty
+    /// folders as emptied ones.
+    ///
+    /// parity: OPS-026, OPS-028, XFER-012
+    #[test]
+    fn a_bind_mount_of_a_folder_is_that_folder() {
+        if !in_private_mount_namespace(concat!(
+            module_path!(),
+            "::a_bind_mount_of_a_folder_is_that_folder"
+        )) {
+            return;
+        }
+        let root = temporary_folder();
+        let [real, bind, source] = ["real", "bind", "source"].map(|name| root.path().join(name));
+        for folder in [&real.join("Trip/Empty"), &bind, &source.join("Trip")] {
+            std::fs::create_dir_all(folder).expect("the folder is created");
+        }
+        std::fs::write(real.join("Trip/map.txt"), "the only map").expect("the file is written");
+        let _folder = BindMount::new(&real, &bind);
+        let _below = BindMount::new(&real.join("Trip"), &source.join("Trip"));
+        let scan = |mode, item: &Path| {
+            let uris = vec![file_uri(item)];
+            scan_blocking(mode, uris, None, &file_uri(&real), &Cancellation::new()).expect("a scan")
+        };
+
+        let moved = scan(TransferMode::Move, &bind.join("Trip"));
+        let copied = scan(TransferMode::Copy, &bind.join("Trip"));
+        let below = scan(TransferMode::Move, &source.join("Trip"));
+        let outcome = glib::MainContext::new()
+            .block_on(run_resolved_transfer(
+                &below,
+                &[],
+                &OperationContext::default(),
+                |_| {},
+            ))
+            .expect("the run starts");
+
+        assert_eq!(moved.items, []);
+        assert_eq!(copied.items[0].kind, PlannedKind::OwnFolderCopy);
+        assert!(
+            !below.has_conflicts() && below.merged_folders.is_empty(),
+            "{below:?}"
+        );
+        assert_eq!(outcome.result.skipped.len(), 1, "{:?}", outcome.result);
+        assert!(real.join("Trip/Empty").is_dir());
+        assert!(real.join("Trip/map.txt").is_file());
     }
 
     /// parity: OPS-028
