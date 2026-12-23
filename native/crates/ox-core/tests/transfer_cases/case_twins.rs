@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, CopyOptions, CopyVerify, FailedItem, FailureAnswer, FilesystemInfo,
-    ItemIdentity, JournalFolder, JournalRun, Node, NodeInfo, Operation, Progress, TransferError,
-    TransferMode, TransferResult, UnstorableAnswer, WriteStream,
+    ItemIdentity, JournalFolder, JournalRun, Node, NodeInfo, Operation, Progress, TransferEngine,
+    TransferError, TransferMode, TransferResult, UnstorableAnswer, WriteStream,
 };
 
 use crate::transfer_support::{
@@ -1955,6 +1955,223 @@ fn a_resumed_run_knows_a_twin_that_arrived_before_the_crash() {
         );
         assert_eq!(read(&fixture.destination_folder.join("A.txt")), "upper");
         assert_eq!(twins[1].exists(), !replaced);
+    }
+}
+
+/// What happens at a request, once: an error, or a panic as the app is
+/// killed.
+type Interruption = Box<dyn FnOnce() -> TransferError + Send>;
+
+/// A [`CaseShare`] on which one request goes wrong.
+struct Unsteady {
+    share: CaseShare,
+    /// After the first rename was made, or refused.
+    after_rename: Mutex<Option<Interruption>>,
+    /// Instead of the first copy.
+    at_copy: Mutex<Option<Interruption>>,
+}
+
+impl Unsteady {
+    fn renamed(&self, result: Result<(), TransferError>) -> Result<(), TransferError> {
+        let trouble = self.after_rename.lock().unwrap().take();
+        trouble.map_or(result, |trouble| Err(trouble()))
+    }
+}
+
+impl Provider for Unsteady {
+    fn base(&self) -> Option<&dyn Provider> {
+        Some(&self.share)
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        let trouble = self.at_copy.lock().unwrap().take();
+        if let Some(trouble) = trouble {
+            return Err(trouble());
+        }
+        self.share.copy_file(node, target, cancel, progress)
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        self.renamed(self.share.move_native(node, target, cancel))
+    }
+
+    fn replace_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        self.renamed(self.share.replace_native(node, target, cancel))
+    }
+}
+
+/// Moves on the share at the destination of `fixture`, which says nothing
+/// of who an item is, with a journal. A kill leaves the journal's files,
+/// and the next run goes on from them.
+struct UnsteadyRun {
+    fixture: Fixture,
+    share: Arc<Unsteady>,
+    engine: TransferEngine,
+    journals: PathBuf,
+    /// Held while a run lives.
+    runs: Vec<JournalRun>,
+}
+
+impl UnsteadyRun {
+    /// `files` are at the destination, or where their path says.
+    fn new(
+        files: &[(&Path, &str)],
+        after_rename: Option<Interruption>,
+        at_copy: Option<Interruption>,
+    ) -> Self {
+        let fixture = Fixture::new();
+        for (path, text) in files {
+            write_below(&fixture.destination_folder.join(path), text);
+        }
+        let mut share = Arc::into_inner(CaseShare::new(&fixture, false)).unwrap();
+        share.names = Names::Listed;
+        let share = Arc::new(Unsteady {
+            share,
+            after_rename: Mutex::new(after_rename),
+            at_copy: Mutex::new(at_copy),
+        });
+        let journals = fixture.source_folder.join("journals");
+        let run = JournalFolder::new(journals.join("running"))
+            .start(
+                TransferMode::Move,
+                "file:///fictional",
+                &["file:///fictional/a".into()],
+            )
+            .unwrap();
+        let mut this = Self {
+            engine: fixture.engine(local::local()),
+            fixture,
+            share,
+            journals,
+            runs: Vec::new(),
+        };
+        this.go_on_with(run);
+        this
+    }
+
+    fn go_on_with(&mut self, run: JournalRun) {
+        let share = Arc::clone(&self.share) as Arc<dyn Provider>;
+        let engine = self.fixture.engine(share).with_journal(Some(run.journal()));
+        self.engine = engine.with_move_by_copying_question(|_| true);
+        self.runs.push(run);
+    }
+
+    /// Moves the item at `path` to the destination; `None` when the app
+    /// was killed, which then goes on with a new engine.
+    fn move_item(&mut self, path: &Path, policy: ConflictPolicy) -> Option<TransferResult> {
+        let item = self.fixture.destination_folder.join(path);
+        let moved = catch_unwind(AssertUnwindSafe(|| {
+            self.fixture
+                .run(&mut self.engine, &[&item], Request::Move(policy))
+        }));
+        if moved.is_err() {
+            let crashed = self.journals.join("crashed");
+            fs::create_dir(&crashed).unwrap();
+            for file in fs::read_dir(self.journals.join("running")).unwrap().flatten() {
+                fs::copy(file.path(), crashed.join(file.file_name())).unwrap();
+            }
+            let left = JournalFolder::new(&crashed).collect().remove(0);
+            self.go_on_with(left.resume(&["file:///fictional/b".into()]));
+        }
+        moved.ok()
+    }
+}
+
+/// The answer to a rename that puts the first item at the destination gets
+/// lost, or the app is killed before it comes. The item is there, and the
+/// second one does not replace it, whether it has the same name or one the
+/// share takes for the same.
+///
+/// parity: OPS-038, XFER-009
+#[test]
+fn an_item_whose_move_nobody_confirmed_is_not_replaced() {
+    let (skip, replace) = (ConflictPolicy::Skip, ConflictPolicy::Replace);
+    for second in ["two/plan.txt", "two/PLAN.txt"].map(Path::new) {
+        for (policy, is_there, is_killed) in [
+            (skip, false, false),
+            (skip, false, true),
+            (replace, false, false),
+            (replace, false, true),
+            (replace, true, false),
+        ] {
+            let first = Path::new("one/plan.txt");
+            let mut files = vec![(first, "one"), (second, "two")];
+            if is_there {
+                files.push((Path::new("plan.txt"), "old"));
+            }
+            let trouble: Interruption = Box::new(move || {
+                assert!(!is_killed, "killed");
+                TransferError::failed("Connection reset by peer")
+            });
+            let mut run = UnsteadyRun::new(&files, Some(trouble), None);
+
+            let moved = run.move_item(first, policy);
+            let result = run.move_item(second, replace).expect("a result");
+
+            let case = format!("{second:?}, {policy:?}, {is_there}, {is_killed}: {moved:?}, {result:?}");
+            assert_eq!(moved.is_none(), is_killed, "{case}");
+            let there = &run.fixture.destination_folder;
+            assert_eq!(read(&there.join("plan.txt")), "one", "{case}");
+            assert_eq!(read(&there.join(second)), "two", "{case}");
+            let name = second.file_name().unwrap().to_string_lossy();
+            let refused = format!("An item named “{name}” already exists. Nothing was overwritten.");
+            assert_eq!(result.errors, [format!("{name}: {refused}")], "{case}");
+        }
+    }
+}
+
+/// A move that was not made leaves nothing that stands in the way of the
+/// same item later: neither one that failed, nor one the share cannot make,
+/// whose copy the app was killed in.
+///
+/// parity: OPS-038, OPS-047, XFER-009
+#[test]
+fn an_item_that_never_arrived_is_moved_later() {
+    let name = Path::new("plan.txt");
+    for is_there in [false, true] {
+        for is_killed in [false, true] {
+            let outside = tempfile::tempdir().unwrap();
+            let item = outside.path().join(name);
+            let mut files = vec![(item.as_path(), "new")];
+            if is_there {
+                files.push((name, "old"));
+            }
+            let trouble: Interruption = Box::new(move || {
+                assert!(!is_killed, "killed");
+                TransferError::failed("Connection reset by peer")
+            });
+            // Nothing is renamed onto the share from elsewhere.
+            let mut run = if is_killed {
+                UnsteadyRun::new(&files, None, Some(trouble))
+            } else {
+                UnsteadyRun::new(&files, Some(trouble), None)
+            };
+
+            let first = run.move_item(&item, ConflictPolicy::Replace);
+            let second = run.move_item(&item, ConflictPolicy::Replace).expect("a result");
+
+            let case = format!("{is_there}, {is_killed}: {first:?}, {second:?}");
+            assert_eq!(first.is_none(), is_killed, "{case}");
+            assert_eq!(second.done.len(), 1, "{case}");
+            assert_eq!(read(&run.fixture.destination_folder.join(name)), "new", "{case}");
+            assert!(!item.exists(), "{case}");
+        }
     }
 }
 
