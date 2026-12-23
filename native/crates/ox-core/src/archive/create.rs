@@ -68,7 +68,7 @@ use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
     already_removed, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName,
-    TransferError, WriteGuard,
+    StoredNames, TransferError, WriteGuard,
 };
 use chunks::Packing;
 use report::Reporter;
@@ -414,7 +414,7 @@ impl ZipCompressor {
         self.check_writable(&archive.uri())?;
         // Safety rule ARC-023: an existing item, even a dangling link,
         // keeps its name.
-        if archive.exists(Some(cancel)) {
+        if StoredNames::default().is_taken(folder.as_ref(), name.as_ref(), cancel)? {
             return Err(ArchiveError::ArchiveExists);
         }
         Ok(Destination { folder, archive })

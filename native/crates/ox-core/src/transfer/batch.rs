@@ -63,6 +63,7 @@ impl<'a> Batch<'a> {
                 name: placement.name,
                 // They are of the folder the user chose.
                 free_names: None,
+                stored_names: placement.stored_names,
             }),
             cancel: self.cancel,
             total: self.total,
@@ -116,6 +117,7 @@ impl<'a> Batch<'a> {
 mod tests {
     use super::*;
     use crate::gio_node::GioNode;
+    use crate::transfer::stored_names::StoredNames;
     use crate::transfer::ConflictPolicy;
 
     /// What a batch with one action implies for its items.
@@ -132,6 +134,7 @@ mod tests {
     fn each_action_decides_its_mode_source_checks_and_start_progress() {
         let cancel = Cancellation::new();
         let folder = GioNode::new("file:///tmp/destination");
+        let stored_names = StoredNames::default();
         let placement = |mode: TransferMode| Placement {
             mode,
             policy: ConflictPolicy::Skip,
@@ -139,6 +142,7 @@ mod tests {
             requested_folder: &folder,
             name: None,
             free_names: None,
+            stored_names: &stored_names,
         };
         let cases = [
             ActionCase {

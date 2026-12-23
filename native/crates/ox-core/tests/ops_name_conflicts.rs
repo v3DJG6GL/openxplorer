@@ -650,6 +650,7 @@ fn a_backslash_in_a_name_is_checked_where_it_lands_on_a_share() {
         }],
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        stored_names: Default::default(),
     };
 
     let ran = block_on(run_resolved_transfer(&scan, &[], &context, |_| {}));

@@ -13,7 +13,9 @@
 use gio::prelude::*;
 
 use super::ExtractedFolder;
+use crate::gio_node::GioNode;
 use crate::random::{random_hex, NAME_BYTES};
+use crate::transfer::{Cancellation, Node, StoredNames};
 
 /// How many names are tried for the lifted folder: `X`, `X (2)`, …
 const MAX_NAME_TRIES: u32 = 100;
@@ -102,7 +104,20 @@ pub fn lift_single_folder(extracted: ExtractedFolder) -> ExtractedFolder {
         return extracted;
     }
     let inner = aside.child(&inner_name);
-    for name in free_names(&inner_name) {
+    let (folder, stored_names) = (GioNode::from_file(destination.clone()), StoredNames::default());
+    // A phone moves a folder under the name it has.
+    let tries = if folder.has_sibling_staging() {
+        1
+    } else {
+        usize::MAX
+    };
+    for name in free_names(&inner_name).take(tries) {
+        // An item the rename would replace instead of finding it.
+        match stored_names.alike(&folder, name.as_ref(), &Cancellation::new()) {
+            Ok(None) => {}
+            Ok(Some(_)) => continue,
+            Err(_) => break,
+        }
         let target = destination.child(&name);
         match rename(&inner, &target) {
             Ok(()) => {

@@ -6,10 +6,11 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ox_core::transfer::{
-    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo, NodeKind, TransferError,
+    Cancellation, FilesystemInfo, ItemIdentity, NameLookup, Node, NodeInfo, NodeKind, TransferError,
 };
 
 use super::local::{self, LocalNode, Provider};
@@ -45,6 +46,8 @@ pub struct Overwriting {
     ghosts: Mutex<BTreeSet<PathBuf>>,
     /// Every request about an item at the destination, in order.
     requests: Mutex<Vec<(&'static str, PathBuf)>>,
+    /// The bytes free there.
+    free: AtomicU64,
 }
 
 impl Overwriting {
@@ -56,7 +59,13 @@ impl Overwriting {
             trouble,
             ghosts: Mutex::default(),
             requests: Mutex::default(),
+            free: AtomicU64::new(1 << 40),
         }
+    }
+
+    /// Leaves `bytes` free.
+    pub fn set_free(&self, bytes: u64) {
+        self.free.store(bytes, Ordering::SeqCst);
     }
 
     /// The paths asked about with `request`.
@@ -153,13 +162,26 @@ impl Provider for Overwriting {
         };
         Some(FilesystemInfo {
             kind: Some(kind.into()),
-            free: Some(1 << 40),
+            free: Some(self.free.load(Ordering::SeqCst)),
             id: Some(kind.into()),
         })
     }
 
     fn has_sibling_staging(&self) -> bool {
         self.kind == Kind::Phone
+    }
+
+    fn native_copy_keeps_name(&self, node: &LocalNode, target_folder: &dyn Node) -> bool {
+        let target = local::local_path_of(target_folder);
+        self.kind == Kind::Phone && self.is_inside(node.local_path()) && self.is_inside(&target)
+    }
+
+    fn name_lookup(&self, node: &LocalNode) -> NameLookup {
+        match self.kind {
+            _ if !self.is_inside(node.local_path()) => NameLookup::AsStored,
+            Kind::Phone => NameLookup::BySpellingOnDevice,
+            _ => NameLookup::BySpelling,
+        }
     }
 
     fn exists(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> bool {
@@ -253,6 +275,12 @@ impl Provider for Overwriting {
             return Err(TransferError::NotSupported("Operation not supported".into()));
         }
         self.ask("move_native", &target)?;
+        let folder = |node: &LocalNode| self.stored(node).local_path().parent().map(Path::to_path_buf);
+        if self.kind == Kind::Phone && folder(node) != folder(&target) && node.name() != target.name() {
+            return Err(TransferError::failed(
+                "This device cannot rename an item it moves",
+            ));
+        }
         let source = self.stored(node);
         let stored = self.write_over(&target)?;
         source.local_move_native(&stored, cancel)?;
@@ -275,6 +303,11 @@ impl Provider for Overwriting {
     ) -> Result<(), TransferError> {
         let target = node.at(local::local_path_of(target));
         self.ask("replace_native", &target)?;
+        if self.kind == Kind::Phone {
+            return Err(TransferError::ReplaceUnsupported(
+                "Operation not supported".into(),
+            ));
+        }
         self.stored(node)
             .local_replace_native(&self.stored(&target), cancel)
     }

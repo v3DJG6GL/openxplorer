@@ -7,14 +7,17 @@
 //! exclusive `make_directory` and a file with an exclusive `create`, so a
 //! taken name fails and the existing item stays as it was.
 
+use std::ffi::OsStr;
+
 use gio::prelude::*;
 
-use super::context::{on_worker, OperationContext};
+use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::run_transfer::{gio_transfer_engine, TransferOutcome};
 use super::undo::{MovedItem, Operation as UndoOperation, UndoRecord};
+use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise, require_item_uri, validate_name, ItemKind};
-use crate::transfer::{ConflictPolicy, Operation, Progress, MAX_ITEMS};
+use crate::transfer::{ConflictPolicy, Node, Operation, Progress, MAX_ITEMS};
 
 /// An item an operation created.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,12 +391,41 @@ pub(super) fn create_item_blocking(
     let folder_uri = normalise(folder_uri)?;
     context.protection.check(&folder_uri)?;
     context.cancel.check()?;
+    let folder = GioNode::new(&folder_uri);
     let item = gio::File::for_uri(&folder_uri).child(name);
+    refuse_alike(&folder, name.as_ref(), None, context)?;
     create_exclusively(&item, kind, context).map_err(|error| name_taken_or(error, name))?;
+    context.stored_names.add(&folder.item(name.as_ref()));
     Ok(CreatedItem {
         uri: item.uri().to_string(),
         kind,
     })
+}
+
+/// Refuses to give an item in `folder` the name `name` where that would
+/// replace another item, spelled differently, or fail without saying why
+/// ([`StoredNames`](crate::transfer::StoredNames)). `own` is the name of
+/// the item itself when it has one.
+///
+/// # Errors
+///
+/// [`OpsError::Exists`] with the other item's name, cancellation, or a
+/// failure to list the folder.
+pub(super) fn refuse_alike(
+    folder: &dyn Node,
+    name: &OsStr,
+    own: Option<&OsStr>,
+    context: &OperationContext,
+) -> Result<(), OpsError> {
+    let cancel = &context.cancel;
+    let names = &context.stored_names;
+    match unless_cancelled(cancel, || names.alike_except(folder, name, own, cancel))?? {
+        Some(other) => Err(name_taken_or(
+            OpsError::Exists(String::new()),
+            &other.display_name(),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// OPS-008: creates `item` only when its name is free. Both GIO calls are

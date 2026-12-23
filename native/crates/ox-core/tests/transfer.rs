@@ -9,6 +9,7 @@
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `case_twins` | Names the destination takes for the same, such as `A.txt` and `a.txt` |
 //! | `overwriting_twins` | The same where the destination replaces the first with the second |
+//! | `stored_items` | An item already there whose name differs only in spelling, in `overwriting_twins` |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `replace` | Replace: overwriting files and merging folders |
 //! | `same_run` | Replace never takes away an item the same run put there |

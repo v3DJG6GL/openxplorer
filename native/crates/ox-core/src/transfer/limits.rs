@@ -20,6 +20,7 @@ use super::guard::MAX_DEPTH;
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeKind};
 use super::share_listing::{FreeNames, ListedFiles};
+use super::stored_names::StoredNames;
 use super::types::{ConflictPolicy, TransferMode};
 use super::unstorable::UnstorableReason;
 use crate::format::pretty_bytes;
@@ -222,6 +223,8 @@ pub(crate) struct Incoming<'a> {
     pub(crate) filesystem: &'a FilesystemInfo,
     /// The names a listing of the folder found free.
     pub(crate) free_names: &'a FreeNames,
+    /// The names in the folder that only a listing shows.
+    pub(crate) stored_names: &'a StoredNames,
 }
 
 impl Incoming<'_> {
@@ -303,9 +306,10 @@ impl Incoming<'_> {
         // forbids is never taken there, so an item that will be renamed
         // always counts: the check is conservative.
         if self.policy == ConflictPolicy::Skip && !self.free_names.is_free(&source.name()) {
-            let is_taken = child_node(self.folder, source.name())
-                .is_ok_and(|destination| destination.exists(Some(cancel)));
-            return !is_taken;
+            let name = source.name();
+            let is_taken = child_node(self.folder, &name)
+                .and_then(|_| self.stored_names.is_taken(self.folder, &name, cancel));
+            return !is_taken.unwrap_or(false);
         }
         true
     }

@@ -448,10 +448,13 @@ fn take_blocked(part: &mut TransferResult, folder_uri: &str, context: &Operation
 /// Undo; a look cancelled finds nothing, and the Undo then ends as
 /// cancelled.
 fn name_is_taken(folder_uri: &str, name: &std::ffi::OsStr, context: &OperationContext) -> bool {
+    let folder = GioNode::new(folder_uri);
+    let alike = || context.stored_names.alike(&folder, name, &context.cancel);
     gio::File::for_uri(folder_uri).child(name).query_file_type(
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         Some(context.cancellable()),
     ) != gio::FileType::Unknown
+        || alike().is_ok_and(|item| item.is_some())
 }
 
 /// Moves the item at `uri` back into `folder_uri` as `name`, asking

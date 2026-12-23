@@ -57,8 +57,8 @@ use gio::prelude::*;
 use self::share_copy::ShareCopy;
 use crate::location::split_location;
 use crate::transfer::{
-    check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo,
-    NodeKind, ReadStream, TransferError, WriteGuard, WriteStream,
+    check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, NameLookup,
+    Node, NodeInfo, NodeKind, ReadStream, TransferError, WriteGuard, WriteStream,
 };
 
 /// A file or folder addressed through GIO, including `GVfs` remote backends.
@@ -417,6 +417,15 @@ impl Node for GioNode {
 
     fn has_sibling_staging(&self) -> bool {
         self.is_mtp()
+    }
+
+    fn name_lookup(&self) -> NameLookup {
+        match self.file.uri_scheme().as_deref() {
+            Some("ftp" | "ftps" | "ftpis") => NameLookup::BySpelling,
+            // `gphoto2` is also a phone set to transfer photos (PTP).
+            Some("mtp" | "gphoto2") => NameLookup::BySpellingOnDevice,
+            _ => NameLookup::AsStored,
+        }
     }
 
     fn is_on_share(&self) -> bool {

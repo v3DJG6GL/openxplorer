@@ -13,6 +13,7 @@ use super::error::TransferError;
 use super::names::child_node;
 use super::node::{Node, NodeKind};
 use super::share_listing::FreeNames;
+use super::stored_names::StoredNames;
 use super::types::{ConflictPolicy, TransferMode};
 use crate::location::{new_copy_name, ItemKind};
 
@@ -38,6 +39,8 @@ pub(crate) struct Placement<'a> {
     pub(crate) name: Option<&'a OsStr>,
     /// The names one listing of the folder, a share's, found free.
     pub(crate) free_names: Option<&'a FreeNames>,
+    /// The names that were there before.
+    pub(crate) stored_names: &'a StoredNames,
 }
 
 impl Placement<'_> {
@@ -91,7 +94,11 @@ impl Placement<'_> {
         // only with Replace, so many items of one name list no folder.
         let given = (!is_there || self.policy == ConflictPolicy::Replace)
             && is_arrival_unasked(destination.as_ref(), arrivals, cancel)?;
-        if free || !(given || is_there) {
+        // An item that was there, which only a listing shows, or how it
+        // spells one that is found by any spelling, as a server's folder.
+        let folder = self.destination_folder;
+        let alike = self.stored_names.alike(folder, &destination.name(), cancel)?;
+        if free || !(given || is_there || alike.is_some()) {
             return Ok(Some(destination));
         }
         // The user chose this name because the item's own was taken; it
@@ -116,7 +123,16 @@ impl Placement<'_> {
             // The user agreed to replace the item that was there, not one
             // that just arrived. No `Exists`, so it is asked about.
             ConflictPolicy::Replace if given => Err(Arrivals::refusal(destination.as_ref())),
-            ConflictPolicy::Replace => Ok(Some(destination)),
+            // The name stays as the replaced item spells it, but a file
+            // moved within one phone cannot get another on the way.
+            ConflictPolicy::Replace => {
+                let keeps_its_own = self.mode == TransferMode::Move
+                    && kind != NodeKind::Directory
+                    && source.native_copy_keeps_name(folder);
+                let place = alike.filter(|_| !keeps_its_own).unwrap_or(destination);
+                arrivals.start_item(&source.uri(), place.as_ref());
+                Ok(Some(place))
+            }
         }
     }
 
@@ -164,7 +180,7 @@ impl Placement<'_> {
             cancel.check()?;
             let name = new_copy_name(source_name, number, item_kind)?;
             let candidate = child_node(self.destination_folder, &name)?;
-            if !is_taken(source, candidate.as_ref(), arrivals, cancel)? {
+            if !is_taken(source, candidate.as_ref(), arrivals, self.stored_names, cancel)? {
                 return Ok(candidate);
             }
         }

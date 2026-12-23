@@ -3,6 +3,9 @@
 //! second instead of refusing it: neither is lost, one that keeps both
 //! names gets them unchanged, and other names cost nothing.
 
+#[path = "stored_items.rs"]
+mod stored_items;
+
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -488,6 +491,10 @@ fn an_item_listed_in_another_spelling_is_not_replaced() {
                 (["a/README.txt", "b/readme.txt"], None, ConflictPolicy::Skip),
                 (["a/readme.txt", "b/readme.txt"], None, ConflictPolicy::Skip),
             ] {
+                if kind == Kind::ShoutingServer && old.is_some() {
+                    // Nothing is replaced where an upload is not found.
+                    continue;
+                }
                 let mut setup = case.setup(none());
                 if let Some(old) = old {
                     create(&setup.fixture.destination_folder, old);
@@ -629,12 +636,12 @@ fn a_twin_never_replaces_one_whose_move_nobody_confirmed() {
     }
 }
 
-/// Many items of one name find it taken by its spelling: no folder is
-/// listed for that, where the name is skipped or numbered.
+/// Many items of one name find it taken by its spelling: the folder is not
+/// listed again for that, where the name is skipped or numbered.
 ///
 /// parity: XFER-002
 #[test]
-fn many_items_of_one_name_list_no_folder() {
+fn many_items_of_one_name_list_the_folder_once() {
     for policy in [ConflictPolicy::Skip, ConflictPolicy::KeepBoth] {
         for case in cases(Kind::Server) {
             let mut setup = case.setup(none());
@@ -652,14 +659,16 @@ fn many_items_of_one_name_list_no_folder() {
             assert_eq!(setup.arrived().len(), if skips { 1 } else { 9 }, "{result:?}");
             let listed = setup.destination.requests("children");
             let folder = &setup.fixture.destination_folder;
-            assert!(!listed.contains(folder), "{case:?}, {policy:?}: {listed:?}");
+            let count = listed.iter().filter(|path| *path == folder).count();
+            assert_eq!(count, 1, "{case:?}, {policy:?}: {listed:?}");
         }
     }
 }
 
 /// Whatever was there, however many come, and whether the app is killed after
 /// one of them or while a server is asked: every selected item is at the
-/// destination or still where it was.
+/// destination or still where it was, and what was there goes only when it
+/// is to be replaced.
 ///
 /// parity: XFER-002, XFER-009, OPS-038
 #[test]
@@ -682,10 +691,10 @@ fn no_selected_item_is_ever_lost() {
     let cases = ALL_KINDS.into_iter().flat_map(cases);
     for case in cases.filter(|case| case.workers == 1) {
         for paths in selections {
-            for (policy, kill) in policies
-                .into_iter()
-                .flat_map(|policy| kills.map(|kill| (policy, kill)))
-            {
+            for (old, policy, kill) in policies.into_iter().flat_map(|policy| {
+                let killed = kills.map(|kill| ("README", policy, kill));
+                killed.into_iter().chain([("readme", policy, None)])
+            }) {
                 let is_armed = AtomicBool::new(kill == Some(Kill::WhileAsked));
                 let count = Arc::clone(&killed);
                 let mut setup = case.setup(Box::new(move |request, path| {
@@ -696,7 +705,7 @@ fn no_selected_item_is_ever_lost() {
                     None
                 }));
                 let is_folder = paths[0].matches('/').count() == 2;
-                let old = if is_folder { "notes/README" } else { "README" };
+                let old = if is_folder { "notes/README" } else { old };
                 create(&setup.fixture.destination_folder, old);
                 let items: Vec<PathBuf> = paths
                     .iter()
@@ -740,6 +749,11 @@ fn no_selected_item_is_ever_lost() {
                 }
 
                 let arrived = setup.arrived();
+                let is_old_there = arrived.iter().any(|(_, text)| text == old);
+                assert!(
+                    is_old_there || policy == ConflictPolicy::Replace,
+                    "{old} is lost to {paths:?}: {case:?}, {policy:?}, {kill:?}: {arrived:?}, {results:?}"
+                );
                 for path in paths {
                     let is_there = arrived.iter().any(|(_, text)| text == path);
                     assert!(
@@ -810,7 +824,9 @@ fn an_item_tried_again_meets_no_name_of_its_own() {
                     FailureAnswer::Skip
                 }
             });
-            create(&setup.fixture.destination_folder, "readme.txt");
+            if kind != Kind::ShoutingServer {
+                create(&setup.fixture.destination_folder, "readme.txt");
+            }
             let items = setup.selected(&["README.txt"]);
 
             let result = setup.run(&items, case.request(ConflictPolicy::Replace));

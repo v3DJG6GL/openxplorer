@@ -16,7 +16,9 @@
 //!   backend's explicit overwrite move. A file/folder type mismatch is left
 //!   untouched rather than deleting a tree as a side effect of a batch
 //!   choice. An item the same run put there is never replaced
-//!   ([`Arrivals`]).
+//!   ([`Arrivals`]). An item that only a listing shows under this name,
+//!   spelled differently, is the existing one too and keeps its spelling
+//!   ([`super::stored_names`]).
 //! - XFER-010: where one-step overwrite is unsupported (MTP), the old file
 //!   is renamed aside to an unguessable backup name, the new one installed,
 //!   and the old name restored if installing fails. These renames are not
@@ -36,6 +38,7 @@ use super::modes::{
 };
 use super::names::{backup_name, child_node};
 use super::node::{Node, NodeKind, WriteGuard};
+use super::stored_names::StoredNames;
 
 /// Attempts to find a free backup name before giving up.
 const BACKUP_NAME_ATTEMPTS: usize = 100;
@@ -143,11 +146,7 @@ fn move_with_owner_access(
 /// Commits one completed item using Windows-like Replace semantics.
 ///
 /// `modes` is `Some` for staged copies (their folders get final modes when
-/// published) and `None` for moves of the user's own items. `guard` is
-/// asked about every destination before it changes. `merge_check`, given
-/// when the item is written as administrator (OPS-047), is asked about
-/// every existing folder before anything is written into it. `arrivals` are
-/// the items the run put at its destination, and receives the new ones.
+/// published) and `None` for moves of the user's own items.
 ///
 /// # Errors
 ///
@@ -164,31 +163,24 @@ fn move_with_owner_access(
 pub(crate) fn commit_replace(
     source: &dyn Node,
     destination: &dyn Node,
-    cancel: &Cancellation,
-    guard: Option<&WriteGuard>,
     modes: Option<&mut DirectoryModes>,
-    merge_check: Option<&WriteGuard>,
-    arrivals: &mut Arrivals,
+    mut replacement: Replacement<'_>,
 ) -> Result<bool, TransferError> {
-    Replacement {
-        cancel,
-        guard,
-        merge_check,
-        arrivals,
-    }
-    .replace(source, destination, modes, 0)
+    replacement.replace(source, destination, modes, 0)
 }
 
-/// One Replace commit of a top-level item.
-struct Replacement<'a> {
-    cancel: &'a Cancellation,
+/// What one Replace commit of a top-level item goes by.
+pub(crate) struct Replacement<'a> {
+    pub(crate) cancel: &'a Cancellation,
     /// Asked about every destination before it changes (XFER-020).
-    guard: Option<&'a WriteGuard>,
+    pub(crate) guard: Option<&'a WriteGuard>,
     /// Asked about every existing folder before a merge writes into it,
     /// when the item is written as administrator (OPS-047).
-    merge_check: Option<&'a WriteGuard>,
-    /// What the run put at its destination, this commit's items too.
-    arrivals: &'a mut Arrivals,
+    pub(crate) merge_check: Option<&'a WriteGuard>,
+    /// What the run put at its destination; receives this commit's items.
+    pub(crate) arrivals: &'a mut Arrivals,
+    /// The items a merged folder finds only by their exact spelling.
+    pub(crate) stored_names: &'a StoredNames,
 }
 
 impl Replacement<'_> {
@@ -205,11 +197,18 @@ impl Replacement<'_> {
         if depth > MAX_DEPTH {
             return Err(nesting_error());
         }
+        let alike = match destination.parent() {
+            Some(folder) => self
+                .stored_names
+                .alike(folder.as_ref(), &destination.name(), self.cancel)?,
+            None => None,
+        };
+        let present = alike.as_deref().unwrap_or(destination);
         if let Some(guard) = self.guard {
-            guard(&destination.uri())?;
+            guard(&present.uri())?;
         }
         // Asked once: what is there says that the name is taken too.
-        let Ok(existing) = destination.info(Some(self.cancel)) else {
+        let Ok(existing) = present.info(Some(self.cancel)) else {
             // The selected item's own place was asked about before.
             if depth > 0 && is_arrival_unasked(destination, self.arrivals, self.cancel)? {
                 return Err(Arrivals::refusal(destination));
@@ -230,7 +229,7 @@ impl Replacement<'_> {
         let incoming = source.info(Some(self.cancel))?;
         match (incoming.kind, existing.kind) {
             (NodeKind::Directory, NodeKind::Directory) => {
-                self.merge(source, destination, modes, depth).map(|()| true)
+                self.merge(source, present, modes, depth).map(|()| true)
             }
             // XFER-009: never delete a tree as a side effect of Replace.
             (NodeKind::Directory, _) | (_, NodeKind::Directory) => {
@@ -244,24 +243,30 @@ impl Replacement<'_> {
                 // leave the source in place. The destination already holds
                 // the file, so only the source name goes, as the move asked.
                 let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
+                // The name of the replaced file stays, but a device cannot
+                // rename a file it moves from another folder.
+                let folder = |item: &dyn Node| item.parent().map(|folder| folder.uri());
+                let keeps_its_own = present.name() != source.name()
+                    && folder(present) != folder(source)
+                    && present
+                        .parent()
+                        .is_some_and(|folder| folder.has_sibling_staging());
+                let place = if keeps_its_own { destination } else { present };
                 let backup = if same_file {
                     source.delete()?;
                     None
-                } else if self
-                    .arrivals
-                    .holds_known(destination, existing.identity, self.cancel)
-                {
+                } else if self.arrivals.holds_known(present, existing.identity, self.cancel) {
                     return Err(Arrivals::refusal(destination));
                 } else {
-                    let overwritten = self.overwrite(source, destination);
+                    let overwritten = self.overwrite(source, present, place);
                     // Any other error can hide that the new file is there.
                     if !matches!(overwritten, Ok(_) | Err(TransferError::NotSupported(_))) {
-                        self.arrivals.add(destination, incoming.identity);
+                        self.arrivals.add(place, incoming.identity);
                     }
                     overwritten?
                 };
                 // The new file is there, also if the backup has to stay.
-                self.arrivals.add(destination, incoming.identity);
+                self.arrivals.add(place, incoming.identity);
                 backup.map_or(Ok(true), |backup| discard_backup(backup.as_ref()).map(|()| true))
             }
             _ => Err(TransferError::failed(crate::i18n::gettext(
@@ -297,18 +302,23 @@ impl Replacement<'_> {
         Ok(())
     }
 
-    /// Overwrites one file or link through the backend's explicit overwrite
-    /// move, or reversibly (XFER-010) where the backend cannot do it in one
-    /// step; the old file's backup is then returned, for
-    /// [`discard_backup`].
+    /// Overwrites the file or link `present` through the backend's explicit
+    /// overwrite move, or reversibly (XFER-010) where the backend cannot do
+    /// it in one step; the old file's backup is then returned, for
+    /// [`discard_backup`]. The new file takes the name `place` in the same
+    /// folder.
     fn overwrite(
         &self,
         source: &dyn Node,
-        destination: &dyn Node,
+        present: &dyn Node,
+        place: &dyn Node,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
-        match source.replace_native(destination, Some(self.cancel)) {
+        if place.name() != present.name() {
+            return replace_via_backup(source, present, place, self.cancel).map(Some);
+        }
+        match source.replace_native(present, Some(self.cancel)) {
             Err(TransferError::ReplaceUnsupported(_)) => {
-                replace_via_backup(source, destination, self.cancel).map(Some)
+                replace_via_backup(source, present, place, self.cancel).map(Some)
             }
             other => other.map(|()| None),
         }
@@ -336,12 +346,13 @@ pub(crate) fn is_same_file(
 /// XFER-010: replaces a file on backends such as MTP using reversible
 /// renames.
 ///
-/// The old destination is kept under an unguessable sibling name until the
-/// completed incoming file is installed. If installing fails, the old name
-/// is restored. No copy/delete fallback is used. Returns the old file under
-/// its backup name.
+/// The old file, `present`, is kept under an unguessable sibling name until
+/// the completed incoming file is installed as `destination`. If installing
+/// fails, the old name is restored. No copy/delete fallback is used. Returns
+/// the old file under its backup name.
 fn replace_via_backup(
     source: &dyn Node,
+    present: &dyn Node,
     destination: &dyn Node,
     cancel: &Cancellation,
 ) -> Result<Box<dyn Node>, TransferError> {
@@ -352,14 +363,14 @@ fn replace_via_backup(
     let backup = reserved.as_ref();
     // Last chance to stop: from here on, the renames run to completion.
     cancel.check()?;
-    move_aside(destination, backup)?;
+    move_aside(present, backup)?;
     // Once the old file is aside, finish the tiny install step even if the
     // user cancels meanwhile: stopping here would leave the public name empty.
     let installed = source
         .move_native(destination, None)
         .and_then(|()| verify_installation(source, destination));
     if let Err(install_error) = installed {
-        restore_backup(backup, destination)?;
+        restore_backup(backup, present)?;
         return Err(install_error);
     }
     Ok(reserved)

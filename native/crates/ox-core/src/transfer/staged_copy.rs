@@ -41,7 +41,7 @@ use std::ffi::{OsStr, OsString};
 
 use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{commit_replace, publish_staged, verify_installation, Replacement};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -55,6 +55,7 @@ use super::parallel::{copy_workers, Workers};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
+use super::stored_names::StoredNames;
 use super::types::{ConflictPolicy, NumberedEntry, Progress};
 use super::unstorable::Unstorable;
 
@@ -169,6 +170,8 @@ pub(crate) struct StagedCopy<'a> {
     pub(crate) merge_check: Option<&'a WriteGuard>,
     /// What the run put at its destination; receives the published copy.
     pub(crate) arrivals: &'a mut Arrivals,
+    /// The names that were at the destination before.
+    pub(crate) stored_names: &'a StoredNames,
     /// What the destination cannot store, and the user's answers about it
     /// (XFER-028).
     pub(crate) unstorable: &'a mut Unstorable,
@@ -558,15 +561,14 @@ impl StagedCopy<'_> {
         identity: Option<ItemIdentity>,
     ) -> Result<bool, TransferError> {
         if self.policy == ConflictPolicy::Replace {
-            commit_replace(
-                stage.item(),
-                self.destination,
-                self.cancel,
-                self.guard,
-                Some(modes),
-                self.merge_check,
-                self.arrivals,
-            )
+            let replacement = Replacement {
+                cancel: self.cancel,
+                guard: self.guard,
+                merge_check: self.merge_check,
+                arrivals: self.arrivals,
+                stored_names: self.stored_names,
+            };
+            commit_replace(stage.item(), self.destination, Some(modes), replacement)
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel)?;
             self.arrivals.add(self.destination, identity);

@@ -180,8 +180,10 @@ impl GioNode {
 
     /// A same-folder rename through MTP `SetObjectPropValue`. A taken name
     /// is refused before the device is asked; the device itself also
-    /// refuses one (reported as a failure) and never replaces the other
-    /// item.
+    /// refuses one (reported as a failure). One that differs from another
+    /// item's only in case is not refused here, and Android then replaces
+    /// that item: callers look for it first
+    /// ([`StoredNames`](crate::transfer::StoredNames)).
     fn rename_mtp(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         check_cancelled(cancel)?;
         if target.exists(cancel) {

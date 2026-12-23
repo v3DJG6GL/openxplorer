@@ -37,7 +37,7 @@ use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 
 use super::context::{on_worker, unless_cancelled, OperationContext};
-use super::create::{CreatedItem, MAX_NUMBERED_NAMES};
+use super::create::{refuse_alike, CreatedItem, MAX_NUMBERED_NAMES};
 use super::error::OpsError;
 use super::templates::{
     list_templates_blocking, NewDocument, TemplateId, MAX_TEMPLATE_BYTES, TEMPLATE_PATH_SEPARATOR,
@@ -227,8 +227,10 @@ pub(super) fn create_file_blocking(
     if unless_cancelled(&context.cancel, || target.exists(Some(&context.cancel)))? {
         return Err(OpsError::Exists(crate::i18n::gettext(NAME_TAKEN)));
     }
+    refuse_alike(&GioNode::new(&folder_uri), name.as_ref(), None, context)?;
     let contents = contents()?;
     publish_new_file(&folder, &target, &contents, context)?;
+    context.stored_names.add(&target);
     Ok(CreatedItem {
         uri: target.uri(),
         kind: ItemKind::File,

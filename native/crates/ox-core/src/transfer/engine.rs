@@ -15,7 +15,7 @@ use super::alike_names::is_taken;
 use super::arrivals::Arrivals;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
-use super::commit::commit_replace;
+use super::commit::{commit_replace, Replacement};
 use super::conflicts::Placement;
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
@@ -36,6 +36,7 @@ use super::share_listing::{FreeNames, ListedFiles};
 use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
+use super::stored_names::StoredNames;
 use super::types::{
     progress_fraction, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
     TransferResult,
@@ -91,6 +92,8 @@ pub struct TransferEngine {
     /// What this engine's runs, the steps of one operation, put at the
     /// destination: Replace leaves it alone (XFER-009).
     arrivals: Arrivals,
+    /// The names that were in the folders the runs write into.
+    stored_names: StoredNames,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -250,6 +253,7 @@ impl TransferEngine {
             journal: None,
             resume: None,
             arrivals: Arrivals::default(),
+            stored_names: StoredNames::default(),
         }
     }
 
@@ -289,8 +293,8 @@ impl TransferEngine {
     }
 
     /// Whether the item `source` cannot go to `place`: something is there,
-    /// or an earlier item of this operation that the destination does not
-    /// say (XFER-002).
+    /// or an item the destination does not say it would replace, of this
+    /// operation or older (XFER-002).
     ///
     /// # Errors
     ///
@@ -302,7 +306,15 @@ impl TransferEngine {
         place: &dyn Node,
         cancel: &Cancellation,
     ) -> Result<bool, TransferError> {
-        is_taken(source, place, &mut self.arrivals, cancel)
+        is_taken(source, place, &mut self.arrivals, &self.stored_names, cancel)
+    }
+
+    /// Goes on with what an operation this engine is part of already
+    /// listed, so no destination folder is listed twice.
+    #[must_use]
+    pub fn with_stored_names(mut self, stored_names: StoredNames) -> Self {
+        self.stored_names = stored_names;
+        self
     }
 
     /// Checks each copied file before it is published, and holds copies
@@ -547,6 +559,12 @@ impl TransferEngine {
                 });
             }
         };
+        // The listing that shows the items such a place replaces unasked.
+        // One that fails is asked about with the first item.
+        if self.stored_names.needs_listing(folder.as_ref()) {
+            on_folder();
+            let _ = self.stored_names.list(folder.as_ref(), cancel);
+        }
         // One listing of a share's folder answers for all its free names.
         let free_names = FreeNames::of(folder.as_ref(), uris.len(), cancel);
         let measured = loop {
@@ -556,6 +574,7 @@ impl TransferEngine {
                 folder: folder.as_ref(),
                 filesystem: &filesystem,
                 free_names: &free_names,
+                stored_names: &self.stored_names,
             };
             let shortfall = match incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)? {
                 FreeSpace::Fits(measured) => break measured,
@@ -586,6 +605,7 @@ impl TransferEngine {
         if let Some(journal) = &self.journal {
             journal.run_planned(measured.map(|totals| totals.bytes));
         }
+        let stored_names = self.stored_names.clone();
         let placement = Placement {
             mode,
             policy,
@@ -593,6 +613,7 @@ impl TransferEngine {
             requested_folder: folder.as_ref(),
             name,
             free_names: Some(&free_names),
+            stored_names: &stored_names,
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
     }
@@ -1140,6 +1161,9 @@ impl TransferEngine {
             return Err(Arrivals::refusal(destination));
         }
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
+        // Also after an error: the item can be there although the answer was
+        // lost.
+        self.stored_names.add(destination);
         match outcome {
             // Taken since the folder was listed: skipped, as when it is
             // found taken right before. Nothing was overwritten.
@@ -1253,15 +1277,14 @@ impl TransferEngine {
     ) -> Result<bool, TransferError> {
         let source = selected.node.as_ref();
         if placement.policy == ConflictPolicy::Replace {
-            return commit_replace(
-                source,
-                destination,
+            let replacement = Replacement {
                 cancel,
-                self.write_guard.as_deref(),
-                None,
-                merge_check(self.elevated_merge_check.as_deref(), placement),
-                &mut self.arrivals,
-            );
+                guard: self.write_guard.as_deref(),
+                merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+                arrivals: &mut self.arrivals,
+                stored_names: &self.stored_names,
+            };
+            return commit_replace(source, destination, None, replacement);
         }
         // Recorded first: a server can move the item although its answer
         // never comes, or the app is killed meanwhile.
@@ -1345,6 +1368,7 @@ impl TransferEngine {
             guard: self.write_guard.as_deref(),
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
             arrivals: &mut self.arrivals,
+            stored_names: placement.stored_names,
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
             emit: &mut *self.emit,

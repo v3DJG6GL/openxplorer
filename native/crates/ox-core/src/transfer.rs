@@ -104,6 +104,7 @@ mod source_removal;
 mod staged_copy;
 mod staged_name;
 mod staging;
+mod stored_names;
 mod stream_copy;
 mod throttle;
 mod types;
@@ -133,12 +134,13 @@ pub(crate) use modes::{
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub use names::{is_own_backup_name, is_own_staging_name};
 pub(crate) use names::{is_path_on_share, name_taken, planned_child, staging_name};
-pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+pub use node::{ItemIdentity, ListedChild, NameLookup, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;
 pub(crate) use share_listing::{FreeNames, ListedFiles};
 pub(crate) use staged_name::StagedName;
 pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};
+pub use stored_names::StoredNames;
 pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub(crate) use types::progress_fraction;
 pub use types::{

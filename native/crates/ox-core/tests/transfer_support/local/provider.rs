@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ox_core::transfer::{
-    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo, TransferError, WriteStream,
+    Cancellation, FilesystemInfo, ItemIdentity, NameLookup, Node, NodeInfo, TransferError, WriteStream,
 };
 
 use super::LocalNode;
@@ -39,6 +39,14 @@ pub trait Provider: Send + Sync + 'static {
     /// [`Node::has_sibling_staging`]: `false` by default.
     fn has_sibling_staging(&self) -> bool {
         self.base().is_some_and(Provider::has_sibling_staging)
+    }
+
+    /// [`Node::name_lookup`]: as the storage compares names by default.
+    fn name_lookup(&self, node: &LocalNode) -> NameLookup {
+        match self.base() {
+            Some(base) => base.name_lookup(node),
+            None => NameLookup::default(),
+        }
     }
 
     /// [`Node::is_on_share`]: `false` by default. A share reads a backslash

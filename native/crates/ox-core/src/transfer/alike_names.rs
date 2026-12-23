@@ -16,6 +16,9 @@
 //! - A phone is not asked. Android ignores case in its shared storage, but
 //!   keeps listing the folder it refused, and deleting that one deletes the
 //!   other. Names that are alike count as one there.
+//!
+//! Here are the names that arrive together. Those that were at the
+//! destination before are in [`super::stored_names`].
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -26,8 +29,9 @@ use super::entry_names::key_of;
 use super::error::TransferError;
 use super::modes::{is_admin, path_for_unix_modes};
 use super::names::{child_node, staging_name};
-use super::node::Node;
+use super::node::{NameLookup, Node};
 use super::staging::{leftover_report, StagingPlace};
+use super::stored_names::StoredNames;
 use crate::location::share_key;
 
 /// Whether an item written into `folder` may replace one whose name only
@@ -50,7 +54,7 @@ pub(crate) fn taken_for_one(
     in_staging: bool,
     cancel: &Cancellation,
 ) -> Result<HashSet<String>, TransferError> {
-    if folder.has_sibling_staging() {
+    if folder.name_lookup() == NameLookup::BySpellingOnDevice {
         // No name but text reaches a phone.
         let keys = names.iter().filter_map(|name| name.to_str()).map(share_key);
         let mut seen = HashSet::new();
@@ -123,20 +127,25 @@ pub(crate) fn is_arrival_unasked(
     Ok(!taken_for_one(folder.as_ref(), &names, false, cancel)?.is_empty())
 }
 
-/// Whether the item `source` cannot go to `place`, as something is there or
-/// [`is_arrival_unasked`].
+/// Whether the item `source` cannot go to `place`, as something is there,
+/// which only `stored_names` may know, or [`is_arrival_unasked`].
 ///
 /// # Errors
 ///
-/// As [`is_arrival_unasked`].
+/// As [`StoredNames::is_taken`] and [`is_arrival_unasked`].
 pub(crate) fn is_taken(
     source: &dyn Node,
     place: &dyn Node,
     arrivals: &mut Arrivals,
+    stored_names: &StoredNames,
     cancel: &Cancellation,
 ) -> Result<bool, TransferError> {
     arrivals.start_item(&source.uri(), place);
-    Ok(place.exists(Some(cancel)) || is_arrival_unasked(place, arrivals, cancel)?)
+    let is_there = match place.parent() {
+        Some(folder) => stored_names.is_taken(folder.as_ref(), &place.name(), cancel)?,
+        None => place.exists(Some(cancel)),
+    };
+    Ok(is_there || is_arrival_unasked(place, arrivals, cancel)?)
 }
 
 #[cfg(test)]

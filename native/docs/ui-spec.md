@@ -127,7 +127,11 @@ and does not "improve" them away.
      There a server is asked first, and one that keeps both names gets them
      unchanged; on a phone the later one always gets the number. Of two such
      items selected themselves, the second is treated as if its name were
-     taken (`native/crates/ox-core/src/transfer/alike_names.rs`).
+     taken (`native/crates/ox-core/src/transfer/alike_names.rs`). An item
+     already there counts as having the name too, `Photo.JPG` for
+     `photo.jpg`: the usual question names it as it is, and Replace keeps
+     its name, but a file moved within one phone keeps its own
+     (`native/crates/ox-core/src/transfer/stored_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
      forgets a copy or move that stopped with the app, but OpenXplorer keeps

@@ -15,6 +15,11 @@
 //! Copy` without asking, and each conflict as the user answers it
 //! ([`super::resolved_transfer`]). A file meeting a folder's name, or a
 //! folder a file's, is a conflict, never a merge.
+//!
+//! On phones and FTP servers an item can have the name in another
+//! spelling, `Photo.JPG` for `photo.jpg`, and the backend does not say so.
+//! There each folder is listed once, and the plan keeps the names for the
+//! steps that follow ([`StoredNames`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +31,8 @@ use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
-    is_path_on_share, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
+    is_path_on_share, Cancellation, FreeNames, Node, NodeInfo, NodeKind, StoredNames, TransferMode,
+    MAX_DEPTH, MAX_ITEMS,
 };
 
 /// What the File Conflict window shows of one side of a conflict.
@@ -112,6 +118,8 @@ pub struct ConflictScan {
     /// The incoming folders merged into a folder of their name, the
     /// deepest first. A move removes each once it is empty.
     pub merged_folders: Vec<String>,
+    /// The names the check found by listing, for the steps that follow.
+    pub stored_names: StoredNames,
 }
 
 impl ConflictScan {
@@ -257,6 +265,7 @@ fn scan_blocking(
         items: Vec::new(),
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        stored_names: StoredNames::default(),
     };
     for (index, uri) in items.into_iter().enumerate() {
         let is_own = |parent: &str| {
@@ -354,7 +363,12 @@ impl Scanner<'_> {
             self.free(source_uri, folder_uri);
             return Ok(());
         }
-        let existing = folder.item(&name);
+        let stored_names = &self.scan.stored_names;
+        let alike = unless_cancelled(cancel, || stored_names.alike(folder, &name, cancel))?;
+        // A folder that cannot be listed is asked about when the item goes
+        // in: the engine takes no name for free there either.
+        let alike = alike.unwrap_or_default();
+        let existing = folder.item(&alike.map_or(name, |alike| alike.name()));
         // OPS-027: a query the user cancelled answers "free", and "no
         // conflicts" starts the copy at once, so it must not count.
         // Asked once: what is there says that the name is taken too.

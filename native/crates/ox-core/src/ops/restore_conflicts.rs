@@ -74,7 +74,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Arrivals, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{is_same_file, Arrivals, Cancellation, Node, SourceChange, StoredNames, TransferMode};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -148,6 +148,7 @@ pub fn restore_questions(scan: &ConflictScan) -> Vec<(ConflictScan, Vec<usize>)>
                 items: Vec::new(),
                 conflicts: Vec::new(),
                 merged_folders: Vec::new(),
+                stored_names: StoredNames::default(),
             };
             questions.push((question, Vec::new()));
             questions.len() - 1
@@ -179,6 +180,7 @@ fn scan_blocking(
         items: Vec::new(),
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        stored_names: StoredNames::default(),
     };
     let mut earlier: Vec<(PathBuf, String)> = Vec::new();
     for uri in uris {

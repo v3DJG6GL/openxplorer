@@ -50,7 +50,6 @@
 //! [`scan_name_conflicts`]: super::scan_name_conflicts
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -334,7 +333,8 @@ impl<'a> Run<'a> {
         let mut engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
-        });
+        })
+        .with_stored_names(scan.stored_names.clone());
         if let Some(arrivals) = arrivals {
             engine = engine.with_arrivals(arrivals);
         }
@@ -533,7 +533,7 @@ impl<'a> Run<'a> {
                 Ok(candidate) => candidate,
                 Err(error) => return Ok(failed(&source.display_name(), &error.into())),
             };
-            let place = folder.child(OsStr::new(&candidate));
+            let place = folder.child(candidate.as_ref());
             match self
                 .engine
                 .is_taken(&source, place.as_ref(), &self.context.cancel)
@@ -660,7 +660,7 @@ impl<'a> Run<'a> {
             if let Some(&target) = landed.get(key.as_str()) {
                 created.push(target.clone());
             } else if merged.contains(&key) {
-                created.push(destination.child(&GioNode::new(uri).name()).uri());
+                created.push(self.merged_into(&destination, uri));
             }
             // A cut paste must also consume each emptied top-level folder.
             if removed.remove(&key) {
@@ -671,6 +671,19 @@ impl<'a> Run<'a> {
         drop(landed);
         self.total.undo = self.undo_record();
         self.total
+    }
+
+    /// Where the selected folder at `uri` was merged into: the folder of
+    /// its name in `destination`, which can be spelled differently there.
+    fn merged_into(&self, destination: &GioNode, uri: &str) -> String {
+        let name = GioNode::new(uri).name();
+        let names = &self.scan.stored_names;
+        let alike = names.alike(destination, &name, &self.context.cancel);
+        alike
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| destination.child(&name))
+            .uri()
     }
 
     /// How Undo reverses the whole run: copies go to the Trash, moved
@@ -1057,6 +1070,7 @@ mod tests {
                 items: Vec::new(),
                 conflicts: Vec::new(),
                 merged_folders: Vec::new(),
+                stored_names: Default::default(),
             };
             let context = OperationContext::default();
             let mut run = Run::new(&scan, &[], &context, |_| {}, None);

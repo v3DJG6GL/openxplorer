@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use gio::prelude::*;
 use ox_core::transfer::{
-    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, ReadStream,
-    TransferError, WriteGuard, WriteStream,
+    Cancellation, FilesystemInfo, ItemIdentity, NameLookup, Node, NodeFactory, NodeInfo, NodeKind,
+    ReadStream, TransferError, WriteGuard, WriteStream,
 };
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 
@@ -409,6 +409,10 @@ impl Node for LocalNode {
 
     fn has_sibling_staging(&self) -> bool {
         self.provider.has_sibling_staging()
+    }
+
+    fn name_lookup(&self) -> NameLookup {
+        self.provider.name_lookup(self)
     }
 
     fn native_copy_keeps_name(&self, target_folder: &dyn Node) -> bool {

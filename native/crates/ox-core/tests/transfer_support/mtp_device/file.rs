@@ -77,11 +77,12 @@ fn parent_uri(uri: &str) -> Option<&str> {
     Some(parent)
 }
 
-/// A listing entry named `escaped_name` (decoded for GIO).
-fn listing_entry(escaped_name: &str) -> gio::FileInfo {
+/// A listing entry of `file_type` named `escaped_name` (decoded for GIO).
+fn listing_entry(escaped_name: &str, file_type: gio::FileType) -> gio::FileInfo {
     let info = gio::FileInfo::new();
     let name = percent_decode_str(escaped_name).decode_utf8_lossy();
     info.set_name(name.as_ref());
+    info.set_file_type(file_type);
     info
 }
 
@@ -187,6 +188,12 @@ mod imp {
             self.file_at(&child)
         }
 
+        fn relative_path(&self, descendant: &gio::File) -> Option<std::path::PathBuf> {
+            let descendant = descendant.uri();
+            let below = descendant.strip_prefix(self.location())?.strip_prefix('/')?;
+            Some(percent_decode_str(below).decode_utf8_lossy().as_ref().into())
+        }
+
         fn query_info(
             &self,
             _attributes: &str,
@@ -212,8 +219,16 @@ mod imp {
             if device.file_type(self.location()) != Some(gio::FileType::Directory) {
                 return Err(device_error(gio::IOErrorEnum::NotDirectory, "Not a directory"));
             }
-            let names = device.children_of(self.location());
-            let infos = names.iter().map(|name| listing_entry(name)).collect();
+            let children = device.children_of(self.location());
+            device
+                .listed
+                .lock()
+                .expect("listings")
+                .push(self.location().to_owned());
+            let infos = children
+                .iter()
+                .map(|(name, file_type)| listing_entry(name, *file_type))
+                .collect();
             Ok(super::DeviceListing::new(&self.obj(), infos).upcast())
         }
 
@@ -226,6 +241,10 @@ mod imp {
             let renamed = format!("{parent}/{}", escape_segment(name));
             self.device().rename(self.location(), &renamed, name)?;
             Ok(self.file_at(&renamed))
+        }
+
+        fn make_directory(&self, _cancellable: Option<&gio::Cancellable>) -> Result<(), glib::Error> {
+            self.device().make_folder(self.location())
         }
 
         fn delete(&self, _cancellable: Option<&gio::Cancellable>) -> Result<(), glib::Error> {

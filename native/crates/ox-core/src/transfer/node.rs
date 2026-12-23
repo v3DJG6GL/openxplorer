@@ -101,6 +101,21 @@ pub struct ListedChild {
     pub facts: Option<(NodeKind, u64)>,
 }
 
+/// How a folder finds an item by a name that only differs in case or
+/// Unicode form from the item's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NameLookup {
+    /// As the storage compares names: found, or kept beside it.
+    #[default]
+    AsStored,
+    /// Not at all, though the storage may take the two for one and replace
+    /// the item. Making folders with both names tells: FTP servers.
+    BySpelling,
+    /// Not at all, and the storage always takes the two for one. Trying it
+    /// out does harm (`alike_names`): phones and cameras.
+    BySpellingOnDevice,
+}
+
 /// One file or folder in some backend. Mirrors the Python `Node` protocol in
 /// `v2.0.0:desktop/operations.py`, plus the device capabilities added for MTP.
 ///
@@ -498,6 +513,11 @@ pub trait Node: Send + Sync {
     /// and published by a same-folder rename.
     fn has_sibling_staging(&self) -> bool {
         false
+    }
+
+    /// How this folder finds an item whose name is spelled differently.
+    fn name_lookup(&self) -> NameLookup {
+        NameLookup::default()
     }
 
     /// True for an item on an SMB share, where every question about a path

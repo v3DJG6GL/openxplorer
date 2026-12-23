@@ -14,12 +14,12 @@ use std::ffi::{OsStr, OsString};
 use gio::prelude::*;
 
 use super::context::{on_worker, OperationContext};
-use super::create::name_taken_or;
+use super::create::{name_taken_or, refuse_alike};
 use super::error::OpsError;
 use super::undo::UndoRecord;
 use crate::gio_node::GioNode;
 use crate::location::{require_item_uri, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, SourceChange, TransferError};
+use crate::transfer::{staging_name, Node, SourceChange, TransferError};
 
 /// A finished rename.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +94,7 @@ pub(super) fn rename_item_blocking(
     if renamed.is_unchanged() {
         return Ok(renamed);
     }
+    refuse_alike(folder.as_ref(), new_name.as_ref(), Some(&source.name()), context)?;
     move_within_folder(&source, destination.as_ref(), context)
         .map_err(|error| rename_refusal(error, &source.display_name(), new_name))?;
     Ok(renamed)
@@ -137,6 +138,9 @@ pub(crate) fn rename_back(
         )));
     }
     context.protection.check(renamed_uri)?;
+    if let Some(folder) = source.parent() {
+        refuse_alike(folder.as_ref(), &original.name(), Some(&source.name()), context)?;
+    }
     move_within_folder(&source, &original, context)
         .map_err(|error| rename_refusal(error, &source.display_name(), &original.display_name()))
 }
@@ -175,9 +179,10 @@ fn move_within_folder(
                 .child(from)
                 .move_native(folder.child(to).as_ref(), Some(cancel))
         },
-        || names_in(folder.as_ref(), cancel),
+        || context.stored_names.names_in(folder.as_ref(), cancel),
         || staging_name().map(OsString::from),
     )?;
+    context.stored_names.add(destination);
     Ok(())
 }
 
@@ -233,15 +238,6 @@ fn is_taken_only_by(old: &OsStr, new: &OsStr, names: &[OsString]) -> bool {
         .filter(|name| folded(name).is_some_and(|name| Some(name) == folded(new)))
         .collect();
     matching == [old]
-}
-
-/// The names of the items directly in `folder`.
-fn names_in(folder: &dyn Node, cancel: &Cancellation) -> Result<Vec<OsString>, TransferError> {
-    Ok(folder
-        .children(Some(cancel))?
-        .iter()
-        .map(|child| child.name())
-        .collect())
 }
 
 #[cfg(test)]

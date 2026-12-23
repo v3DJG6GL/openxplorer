@@ -6,7 +6,7 @@
 //! `v2.0.0:desktop/tests/test_device_staging.py`.
 
 use ox_core::gio_node::GioNode;
-use ox_core::transfer::{Node, TransferError};
+use ox_core::transfer::{NameLookup, Node, TransferError};
 
 /// A photo on an MTP device. No test here contacts a device.
 const DEVICE_PHOTO: &str = "mtp://test-device/Internal/source/photo.jpg";
@@ -28,6 +28,29 @@ fn only_mtp_destinations_stage_beside_the_final_name() {
 
     assert!(device_stages_beside);
     assert_eq!(others_stage_beside, [false, false, false], "{others:?}");
+}
+
+/// Phones, cameras and FTP servers are the only places an item is found by
+/// one spelling of its name only; the others find it themselves.
+///
+/// parity: XFER-002
+#[test]
+fn only_devices_and_ftp_find_an_item_by_its_spelling_alone() {
+    let lookup = |uri: &str| GioNode::new(uri).name_lookup();
+    for uri in [DEVICE_PHOTO, "gphoto2://cam/DCIM/x"] {
+        assert_eq!(lookup(uri), NameLookup::BySpellingOnDevice, "{uri}");
+    }
+    for uri in ["ftp://host/x", "ftps://host/x", "ftpis://host/x"] {
+        assert_eq!(lookup(uri), NameLookup::BySpelling, "{uri}");
+    }
+    for uri in [
+        "file:///tmp/x",
+        "smb://host/share/x",
+        "sftp://host/x",
+        "davs://host/x",
+    ] {
+        assert_eq!(lookup(uri), NameLookup::AsStored, "{uri}");
+    }
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_device_staging.py::GioMtpAdapterTests::test_same_device_copies_are_detected`:

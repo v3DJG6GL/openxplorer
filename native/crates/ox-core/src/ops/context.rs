@@ -15,7 +15,7 @@ use std::sync::Arc;
 use super::error::OpsError;
 use crate::transfer::{
     check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError,
+    MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, StoredNames, TransferEngine, TransferError,
     TransferJournal, Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
@@ -264,6 +264,10 @@ pub struct OperationContext {
     /// The item an interrupted copy or move was copying, which this one
     /// resumes.
     pub resume: Option<ResumePoint>,
+    /// The names in the folders the operation's own steps write into, where
+    /// only a listing shows an item they would replace. The transfer engine
+    /// keeps its own.
+    pub stored_names: StoredNames,
 }
 
 impl OperationContext {
@@ -279,6 +283,7 @@ impl OperationContext {
             copy_options: CopyOptions::default(),
             journal: None,
             resume: None,
+            stored_names: StoredNames::default(),
         }
     }
 
