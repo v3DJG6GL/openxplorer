@@ -1132,7 +1132,6 @@ impl TransferEngine {
             return Ok(ItemOutcome::Skipped);
         };
         let destination = destination.as_ref();
-        self.arrivals.start_item(&selected.uri, destination);
         // XFER-009: refused before a big file is copied for nothing.
         if placement.policy == ConflictPolicy::Replace
             && selected.kind != NodeKind::Directory

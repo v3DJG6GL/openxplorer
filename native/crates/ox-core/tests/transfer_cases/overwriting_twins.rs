@@ -533,6 +533,130 @@ fn an_item_of_the_same_name_that_just_arrived_is_not_replaced() {
     }
 }
 
+/// A folder that arrived is on record with everything in it: one merged
+/// into it later replaces nothing there.
+///
+/// parity: XFER-002, XFER-009
+#[test]
+fn a_folder_merged_into_one_that_arrived_replaces_nothing_in_it() {
+    for kind in ALL_KINDS {
+        for case in cases(kind) {
+            let mut setup = case.setup(none());
+            let paths = [
+                "a/notes/README",
+                "a/notes/sub/P",
+                "b/notes/readme",
+                "b/notes/sub/p",
+            ];
+            for path in paths {
+                create(&setup.fixture.source_folder, path);
+            }
+            let items = ["a/notes", "b/notes"].map(|folder| setup.fixture.source_folder.join(folder));
+
+            let result = setup.run(&items, case.request(ConflictPolicy::Replace));
+
+            let context = format!("{case:?}: {result:?}");
+            let mut contents: Vec<_> = setup.arrived().into_iter().map(|(_, text)| text).collect();
+            contents.sort();
+            let both_kept = kind == Kind::LinuxServer;
+            assert_eq!(
+                contents,
+                if both_kept { &paths[..] } else { &paths[..2] },
+                "{context}"
+            );
+            assert_eq!(result.errors.len(), usize::from(!both_kept), "{context}");
+            for path in &paths[2..] {
+                let is_there = setup.fixture.source_folder.join(path).exists();
+                assert_eq!(is_there, !both_kept || !case.moves, "{context}");
+            }
+        }
+    }
+}
+
+/// The server moves the first item, but its answer gets lost, or the app is
+/// killed before it comes: the second item does not replace it.
+///
+/// parity: XFER-002, XFER-009, OPS-038
+#[test]
+fn a_twin_never_replaces_one_whose_move_nobody_confirmed() {
+    let policies = [
+        ConflictPolicy::Skip,
+        ConflictPolicy::KeepBoth,
+        ConflictPolicy::Replace,
+    ];
+    for kind in [Kind::Server, Kind::AgreeingServer, Kind::Phone] {
+        for case in cases(kind).into_iter().filter(|case| case.moves) {
+            for (policy, is_killed) in policies
+                .into_iter()
+                .flat_map(|policy| [(policy, false), (policy, true)])
+            {
+                let is_first = AtomicBool::new(true);
+                let mut setup = case.setup(Box::new(move |request, path| {
+                    let is_it = request == "move_native" && is_first.swap(false, Ordering::SeqCst);
+                    is_it.then(|| {
+                        std::fs::rename(path.with_file_name("one").join("README"), path).unwrap();
+                        assert!(!is_killed, "killed");
+                        TransferError::failed("Connection reset by peer")
+                    })
+                }));
+                // A move within the server is one rename.
+                let there = setup.fixture.destination_folder.clone();
+                let items = ["one/README", "two/readme"].map(|path| {
+                    create(&there, path);
+                    there.join(path)
+                });
+                let journals = Journals::new(&mut setup, case, &items);
+                let run = |setup: &mut Setup, items: &[&Path]| {
+                    setup.fixture.run(&mut setup.engine, items, case.request(policy))
+                };
+
+                let ran = catch_unwind(AssertUnwindSafe(|| run(&mut setup, &[&items[0], &items[1]])));
+                assert_eq!(ran.is_err(), is_killed);
+                let _resumed;
+                let results = if let Ok(result) = ran {
+                    vec![result]
+                } else {
+                    _resumed = journals.resume(&mut setup, case, &items[1..]);
+                    vec![run(&mut setup, &[&items[1]])]
+                };
+
+                let context = format!("{case:?}, {policy:?}, killed {is_killed}: {results:?}");
+                assert_eq!(read(&there.join("README")), "one/README", "{context}");
+                let contents: Vec<_> = setup.arrived().into_iter().map(|(_, text)| text).collect();
+                assert!(contents.contains(&"two/readme".into()), "{context}: {contents:?}");
+            }
+        }
+    }
+}
+
+/// Many items of one name find it taken by its spelling: no folder is
+/// listed for that, where the name is skipped or numbered.
+///
+/// parity: XFER-002
+#[test]
+fn many_items_of_one_name_list_no_folder() {
+    for policy in [ConflictPolicy::Skip, ConflictPolicy::KeepBoth] {
+        for case in cases(Kind::Server) {
+            let mut setup = case.setup(none());
+            let items: Vec<PathBuf> = (0..9)
+                .map(|number| {
+                    let path = format!("{number}/cover.jpg");
+                    create(&setup.fixture.source_folder, &path);
+                    setup.fixture.source_folder.join(path)
+                })
+                .collect();
+
+            let result = setup.run(&items, case.request(policy));
+
+            let skips = policy == ConflictPolicy::Skip;
+            assert_eq!(setup.arrived().len(), if skips { 1 } else { 9 }, "{result:?}");
+            let listed = setup.destination.requests("children");
+            let folder = &setup.fixture.destination_folder;
+            assert!(!listed.contains(folder), "{case:?}, {policy:?}: {listed:?}");
+        }
+    }
+}
+
 /// Whatever was there, however many come, and whether the app is killed after
 /// one of them or while a server is asked: every selected item is at the
 /// destination or still where it was.

@@ -84,11 +84,14 @@ impl Placement<'_> {
         if self.mode == TransferMode::Move && itself {
             return Ok(None);
         }
-        // An item of this transfer, which the destination may not say
-        // (XFER-002).
         arrivals.start_item(&source.uri(), destination.as_ref());
-        let given = is_arrival_unasked(destination.as_ref(), arrivals, cancel)?;
-        if free || !(given || destination.exists(Some(cancel))) {
+        let is_there = !free && destination.exists(Some(cancel));
+        // An item of this transfer, which the destination may not say
+        // (XFER-002). It makes a difference to a name that is found taken
+        // only with Replace, so many items of one name list no folder.
+        let given = (!is_there || self.policy == ConflictPolicy::Replace)
+            && is_arrival_unasked(destination.as_ref(), arrivals, cancel)?;
+        if free || !(given || is_there) {
             return Ok(Some(destination));
         }
         // The user chose this name because the item's own was taken; it
