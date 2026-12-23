@@ -17,9 +17,9 @@
 //! original is still in place.
 //!
 //! The transfer journal keeps the same record (OPS-038), one [`line`] for
-//! each arrival, so a run resumed after a crash knows what arrived before
-//! it. A line names nothing: it holds digests of the addresses, which are
-//! enough to recognise one of them.
+//! each arrival, so a run resumed after a crash recognises what arrived
+//! before it. A line names nothing: it holds digests of the addresses,
+//! which are enough for that.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -72,13 +72,14 @@ impl Arrival {
 }
 
 /// The items a run put at its destination: files, links, and folders that
-/// were not merged into one that was there.
+/// were not merged into one that was there. A clone shares them until one
+/// more arrives: every engine of a resumed run starts with a clone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Arrivals {
     /// They, by the digest of the [`folded`] address.
-    by_address: HashMap<u64, Vec<Arc<Arrival>>>,
+    by_address: Arc<HashMap<u64, Vec<Arc<Arrival>>>>,
     /// They, by who they are, where the backend says.
-    by_identity: HashMap<ItemIdentity, Vec<Arc<Arrival>>>,
+    by_identity: Arc<HashMap<ItemIdentity, Vec<Arc<Arrival>>>>,
     /// The address of the selected item on its way now, and the one it
     /// goes to.
     source: String,
@@ -88,18 +89,14 @@ pub(crate) struct Arrivals {
 }
 
 impl Arrivals {
-    /// The arrivals an interrupted run left in `lines`, and whether they
-    /// are all: a line that says nothing sensible is left out.
-    pub(crate) fn read(lines: &str) -> (Self, bool) {
+    /// The arrivals an interrupted run left in `lines`, without those that
+    /// say nothing sensible.
+    pub(crate) fn read(lines: &str) -> Self {
         let mut arrivals = Self::default();
-        let mut complete = true;
-        for line in lines.lines() {
-            match parse_line(line) {
-                Some((folded, identity, arrival)) => arrivals.insert(folded, identity, arrival),
-                None => complete = false,
-            }
+        for (folded, identity, arrival) in lines.lines().filter_map(parse_line) {
+            arrivals.insert(folded, identity, arrival);
         }
-        (arrivals, complete)
+        arrivals
     }
 
     /// Records every further arrival in `journal` too.
@@ -149,10 +146,13 @@ impl Arrivals {
     fn insert(&mut self, folded: u64, identity: Option<ItemIdentity>, arrival: Arrival) {
         let arrival = Arc::new(arrival);
         if let Some(identity) = identity {
-            let same = self.by_identity.entry(identity).or_default();
+            let same = Arc::make_mut(&mut self.by_identity).entry(identity).or_default();
             same.push(Arc::clone(&arrival));
         }
-        self.by_address.entry(folded).or_default().push(arrival);
+        Arc::make_mut(&mut self.by_address)
+            .entry(folded)
+            .or_default()
+            .push(arrival);
     }
 
     /// Whether an item is at `place` that the run put there, or that is

@@ -200,18 +200,20 @@ fn a_resumed_copy_replaces_its_own_earlier_copy() {
     assert_eq!(fs::read(dst.join("Docs/b.txt")).unwrap(), b"new");
 }
 
-/// A journal of an earlier version does not say what arrived, nor does a
-/// damaged one. It resumes all the same, but the file that Replace takes
-/// away then goes to the Recycle Bin, whatever the setting says.
+/// The record of what arrived may miss the last item, as when the app is
+/// killed before it is written or the power is cut; another is damaged or
+/// cannot be opened, and a journal of an earlier version has none. As some
+/// of that goes unnoticed, any file that Replace takes away in a resumed
+/// transfer goes to the Recycle Bin, whatever the setting says.
 ///
 /// parity: OPS-038, XFER-009
 #[test]
-fn a_resumed_transfer_that_misses_what_arrived_deletes_nothing_for_good() {
+fn a_resumed_transfer_deletes_no_replaced_file_for_good() {
     require_private_trash();
-    for damaged in [false, true] {
+    for left in [None, Some(""), Some("not a line\n"), Some("\0\0\0")] {
         let folders = Folders::new();
         let (src, dst) = (folders.source(), folders.destination());
-        let first = format!("one, damaged {damaged}").into_bytes();
+        let first = format!("one, left {left:?}").into_bytes();
         write(&src.join("one/plan.txt"), &first);
         write(&src.join("two/plan.txt"), b"two");
         write(&dst.join("plan.txt"), b"old");
@@ -222,23 +224,23 @@ fn a_resumed_transfer_that_misses_what_arrived_deletes_nothing_for_good() {
             &["one/plan.txt", "two/plan.txt"],
             ReplacedFiles::Overwrite,
             |journals| {
-                let mut found = 0;
-                for file in fs::read_dir(journals).unwrap().flatten() {
-                    if file.path().extension().is_some_and(|suffix| suffix == "arrived") {
-                        found += 1;
-                        if damaged {
-                            fs::write(file.path(), b"not a line\n").unwrap();
-                        } else {
-                            fs::remove_file(file.path()).unwrap();
-                        }
-                    }
+                let files = fs::read_dir(journals).unwrap().flatten();
+                let mut records = files
+                    .map(|file| file.path())
+                    .filter(|path| path.extension().is_some_and(|suffix| suffix == "arrived"));
+                let record = records.next().expect("the record");
+                assert!(!fs::read(&record).unwrap().is_empty());
+                if let Some(left) = left {
+                    fs::write(record, left).unwrap();
+                } else {
+                    fs::remove_file(&record).unwrap();
+                    fs::create_dir(&record).unwrap();
                 }
-                assert_eq!(found, 1);
             },
         );
 
         assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
         assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"two");
-        assert!(is_recycled(&first), "damaged {damaged}");
+        assert!(is_recycled(&first), "left {left:?}");
     }
 }

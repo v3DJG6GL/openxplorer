@@ -44,13 +44,13 @@
 //! run copies whole files again, and leaves out the ones that ended.
 //!
 //! What the run put at the destination is kept beside it, in
-//! `<id>.arrived`, so that Replace never takes it away in the resumed run
-//! either (XFER-009). Each item adds a line the moment it arrived, also one
-//! inside a merged folder, so a crash loses none; a power cut may lose those
-//! of the last interval. A line is at most some 90 bytes and holds digests,
-//! no name. Without that file, as with a journal of an earlier version, or
-//! where it is damaged, what arrived is not known, and a resumed run moves
-//! every file it replaces to the Recycle Bin where it can.
+//! `<id>.arrived`, so that Replace in the resumed run recognises it
+//! (XFER-009). Each item adds a line right after it arrived, also one inside
+//! a merged folder. A line is at most some 90 bytes and holds digests, no
+//! name. The last lines may be missing: of the item that arrived as the app
+//! was killed, or of the last interval before a power cut. Nothing shows
+//! that, so a resumed run moves every file it replaces to the Recycle Bin
+//! where it can.
 //!
 //! "Discard staging" removes only the staging folder the journal names,
 //! inside its destination, under the engine's own staging name, and,
@@ -577,51 +577,39 @@ fn read_record(path: &Path) -> Option<Record> {
 /// What arrived so far, as a journal keeps it.
 #[derive(Debug, Default)]
 struct Arrived {
-    /// The file it is kept in, open at its end; `None` when it could not
-    /// be written or was not there.
+    /// The file it is kept in, open at its end; `None` when it could not be
+    /// opened.
     file: Option<File>,
     /// When it was last written out to its drive.
     synced_at: Option<Instant>,
-    /// What earlier attempts put at the destination.
-    earlier: Arrivals,
-    /// The earlier attempts brought more than that, or may have.
-    incomplete: bool,
+    /// What earlier attempts put at the destination, as far as is known;
+    /// `None` in the first attempt.
+    earlier: Option<Arrivals>,
 }
 
 impl Arrived {
-    /// What the file at `path` says. A last line cut short by a crash is
-    /// removed: its item is not known, as if the crash had come before it.
+    /// What earlier attempts left in the file at `path`.
     fn read(path: &Path) -> Self {
-        let unknown = Self {
-            incomplete: true,
-            ..Self::default()
-        };
-        let existing = PrivateFileOptions {
-            create: false,
-            ..WRITABLE
-        };
-        let Ok(mut file) = private_file(path, existing) else {
-            return unknown;
-        };
-        let mut bytes = Vec::new();
-        if (&file).take(MAX_JOURNAL_BYTES).read_to_end(&mut bytes).is_err() {
-            return unknown;
-        }
-        let is_whole = file
-            .metadata()
-            .is_ok_and(|metadata| metadata.len() == bytes.len() as u64);
-        let end = bytes
-            .iter()
-            .rposition(|byte| *byte == b'\n')
-            .map_or(0, |last| last + 1);
-        let (earlier, all) = Arrivals::read(&String::from_utf8_lossy(&bytes[..end]));
-        let ready = (!is_whole || file.set_len(end as u64).is_ok()) && file.seek(SeekFrom::End(0)).is_ok();
+        let (file, earlier) = Self::open(path).unzip();
         Self {
-            file: ready.then_some(file),
+            file,
             synced_at: None,
-            earlier,
-            incomplete: !(all && is_whole && ready),
+            earlier: Some(earlier.unwrap_or_default()),
         }
+    }
+
+    /// Opens the file at `path` to go on with, and reads what it says. A
+    /// last line cut short is taken off, and so is all that comes after the
+    /// first [`MAX_JOURNAL_BYTES`].
+    fn open(path: &Path) -> Option<(File, Arrivals)> {
+        let mut file = private_file(path, WRITABLE).ok()?;
+        let mut bytes = Vec::new();
+        (&file).take(MAX_JOURNAL_BYTES).read_to_end(&mut bytes).ok()?;
+        let last = bytes.iter().rposition(|byte| *byte == b'\n');
+        bytes.truncate(last.map_or(0, |last| last + 1));
+        file.set_len(bytes.len() as u64).ok()?;
+        file.seek(SeekFrom::End(0)).ok()?;
+        Some((file, Arrivals::read(&String::from_utf8_lossy(&bytes))))
     }
 }
 
@@ -897,21 +885,23 @@ impl TransferJournal {
         state.save(false);
     }
 
-    /// What the interrupted attempts of this run put at the destination;
-    /// what arrives from now on is recorded in this journal too.
+    /// What the interrupted attempts of this run put at the destination, as
+    /// far as is known; what arrives from now on is recorded in this journal
+    /// too.
     pub(crate) fn arrivals(&self) -> Arrivals {
         let earlier = self.lock().arrived.earlier.clone();
-        earlier.recorded_in(self.clone())
+        earlier.unwrap_or_default().recorded_in(self.clone())
     }
 
-    /// Whether the interrupted attempts may have put more at the
-    /// destination than [`Self::arrivals`] knows.
-    pub(crate) fn misses_arrivals(&self) -> bool {
-        self.lock().arrived.incomplete
+    /// Whether the run goes on with an interrupted one.
+    pub(crate) fn is_resumed(&self) -> bool {
+        self.lock().arrived.earlier.is_some()
     }
 
     /// An item arrived at the destination, which `line` says for a run of
-    /// the given mode. Written at once, so a crash right after it finds it.
+    /// the given mode. Written at once, so that a crash loses no more than
+    /// the line of the item on its way. A line that cannot be written is
+    /// missing, which a resumed run reckons with.
     pub(crate) fn arrived(&self, line: impl FnOnce(TransferMode) -> String) {
         let mut state = self.lock();
         let state = &mut *state;
@@ -919,12 +909,7 @@ impl TransferJournal {
         let Some(file) = state.arrived.file.as_mut().filter(|_| !state.finished) else {
             return;
         };
-        if file.write_all(line(state.record.mode.mode()).as_bytes()).is_err() {
-            // Without the file a resumed run knows that it misses some.
-            let _ = fs::remove_file(state.paths.arrived());
-            state.arrived.file = None;
-            return;
-        }
+        let _ = file.write_all(line(state.record.mode.mode()).as_bytes());
         if state.arrived.synced_at.is_none_or(|at| at.elapsed() >= interval) {
             let _ = file.sync_data();
             state.arrived.synced_at = Some(Instant::now());
@@ -1505,7 +1490,7 @@ mod tests {
 
             let run = transfer.resume(&[]);
 
-            assert!(!run.journal().misses_arrivals());
+            assert!(run.journal().is_resumed());
             assert!(knows(&run, temp, "other", "Salary.txt") && knows(&run, temp, "other", "Plan.txt"));
             // Its own original is still there after a copy; after a move it
             // is another item.
@@ -1530,38 +1515,79 @@ mod tests {
         let whole = fs::read_to_string(&path).expect("the lines");
         fs::write(&path, &whole[..whole.len() - 5]).expect("cut short");
 
-        let arrived = Arrived::read(&path);
-
-        assert!(!arrived.incomplete);
-        assert_eq!(
-            fs::read_to_string(&path).expect("the lines"),
-            whole.lines().next().expect("a.txt").to_owned() + "\n"
-        );
         let run = transfer.resume(&[]);
+
         assert!(knows(&run, temp, "other", "a.txt") && !knows(&run, temp, "other", "b.txt"));
+        let mut arrivals = run.journal().arrivals();
+        arrivals.add(&GioNode::new(&uri(&temp.join("c.txt"))), None);
+        drop((arrivals, run));
+        let mut left = JournalFolder::new(temp.join("journal")).collect();
+        let run = left.remove(0).resume(&[]);
+        assert!(knows(&run, temp, "other", "a.txt") && knows(&run, temp, "other", "c.txt"));
     }
 
+    /// Damaged lines are left out, and only the beginning of a file larger
+    /// than any journal is read. The run goes on with either.
+    ///
     /// parity: OPS-038, XFER-009
     #[test]
-    fn a_journal_that_cannot_say_what_arrived_admits_it() {
+    fn a_damaged_or_huge_record_says_what_it_can() {
         let temp = tempfile::tempdir().expect("a temporary folder");
-        let path = temp.path().join("arrived");
-        assert!(
-            Arrived::read(&path).incomplete,
-            "an earlier version's has no such file"
-        );
-        for damaged in [
-            "no line\n",
-            "0 0 - - more\n",
-            "0 0 -\n",
-            "0 0 - 1\n",
-            "0 0 - -\n\n",
-        ] {
-            fs::write(&path, damaged).expect("a damaged file");
-            assert!(Arrived::read(&path).incomplete, "{damaged:?}");
+        let temp = temp.path();
+        for beyond in [false, true] {
+            let transfer = crashed_after_arrivals(temp, TransferMode::Move, &["a.txt", "b.txt"]);
+            let path = transfer.paths.arrived();
+            let whole = fs::read_to_string(&path).expect("the lines");
+            let (first, second) = whole.trim_end().split_once('\n').expect("two lines");
+            let damaged = format!("{first}\nno line\n0 0 -\n0 0 - 1\n{second} more\n");
+            let mut file = File::create(&path).expect("the file");
+            file.write_all(damaged.as_bytes()).expect("damaged lines");
+            if beyond {
+                file.seek(SeekFrom::Start(MAX_JOURNAL_BYTES)).expect("a gap");
+            }
+            file.write_all(format!("\n{second}\n").as_bytes())
+                .expect("a last line");
+
+            let run = transfer.resume(&[]);
+
+            assert!(knows(&run, temp, "other", "a.txt"));
+            assert_eq!(knows(&run, temp, "other", "b.txt"), !beyond);
+            assert!(fs::metadata(&path).expect("the file").len() < MAX_JOURNAL_BYTES);
+            run.journal().remove();
         }
-        fs::write(&path, "").expect("nothing arrived");
-        assert!(!Arrived::read(&path).incomplete);
+    }
+
+    /// An item that arrived is known by who it is too: the resumed run
+    /// meets it through another address of its folder.
+    ///
+    /// parity: OPS-038, XFER-009
+    #[test]
+    fn a_resumed_run_knows_an_arrival_through_a_linked_folder() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        let [data, alias] = ["data", "alias"].map(|name| temp.join(name));
+        fs::create_dir(&data).expect("a folder");
+        std::os::unix::fs::symlink(&data, &alias).expect("a link to it");
+        for name in ["plan.txt", "other.txt"] {
+            fs::write(data.join(name), name).expect("a file");
+        }
+        let folder = JournalFolder::new(temp.join("journal"));
+        let items = [uri(&temp.join("one/plan.txt"))];
+        let transfer = crashed(&folder, TransferMode::Move, &uri(&data), &items, |journal| {
+            let mut arrivals = journal.arrivals();
+            let place = GioNode::new(&uri(&data.join("plan.txt")));
+            arrivals.start_item(&items[0], &place);
+            arrivals.add(&place, place.info(None).expect("the file").identity);
+        });
+
+        let run = transfer.resume(&[]);
+
+        for (name, arrived) in [("plan.txt", true), ("other.txt", false)] {
+            let mut arrivals = run.journal().arrivals();
+            let place = GioNode::new(&uri(&alias.join(name)));
+            arrivals.start_item(&uri(&temp.join("two").join(name)), &place);
+            assert_eq!(arrivals.holds(&place, &Cancellation::new()), arrived, "{name}");
+        }
     }
 
     #[test]

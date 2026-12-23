@@ -570,11 +570,12 @@ impl<'a> Run<'a> {
             && !conflict.existing.is_folder
             && is_file(&existing)
             && is_file(&GioNode::new(&item.uri));
-        // A resumed transfer that does not know what arrived before it was
-        // interrupted never deletes a file for good where it need not.
-        let misses_arrivals = |journal: &TransferJournal| journal.misses_arrivals();
+        // A resumed transfer may not know the last items that arrived
+        // before it was interrupted, so it deletes no file for good where it
+        // need not.
+        let is_resumed = |journal: &TransferJournal| journal.is_resumed();
         let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin
-            || self.context.journal.as_ref().is_some_and(misses_arrivals);
+            || self.context.journal.as_ref().is_some_and(is_resumed);
         // An item this transfer put there is not the one to replace: the
         // engine refuses it, and asks about the incoming one.
         let arrivals = self.engine.arrivals();

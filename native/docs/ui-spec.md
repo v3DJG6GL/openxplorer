@@ -123,10 +123,13 @@ and does not "improve" them away.
      where it is. Resume leaves out the items that ended and
      continues a local file of 16 MiB or more from its last checkpoint only
      while the original and the partial copy still match; elsewhere it copies
-     the interrupted file again whole. Replace in the resumed run never
-     takes an item the interrupted one put there; where the journal cannot
-     say which those are, as one of an earlier version, a replaced file
-     goes to the Recycle Bin where it can, whatever the setting says.
+     the interrupted file again whole. Replace in the resumed run refuses
+     an item the interrupted one put there, as far as the journal knows
+     them: the last ones before a kill or a power cut may be missing. So a
+     file the resumed run replaces goes to the Recycle Bin, also with
+     `Settings → Files & folders → "When replacing a file, move the old one
+     to the Recycle Bin"` off. Where there is no Recycle Bin, as on a share,
+     such an item can still be replaced for good.
    - Space opens a quick preview (`spaceQuickPreview`, Settings → Files &
      folders → Previews and thumbnails → "Press Space to quick-preview
      files") and stays on in Pure Windows mode: Windows 11 File Explorer has
