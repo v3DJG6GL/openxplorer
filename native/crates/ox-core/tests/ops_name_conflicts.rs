@@ -17,8 +17,10 @@ mod snapshots;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
@@ -27,7 +29,7 @@ use ox_core::ops::{
     ConflictScan, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy, ReplacedFiles,
     Resolution, TransferOutcome, UndoRecord, WriteProtection,
 };
-use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
+use ox_core::transfer::{Cancellation, JournalFolder, TransferMode, MAX_ITEMS};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -1385,4 +1387,49 @@ fn a_name_taken_after_the_check_leads_to_a_number() {
         assert_eq!(src.join("plan.txt").exists(), is_copy);
         assert_eq!(dst.join("own - Copy.txt").exists(), is_copy);
     }
+}
+
+/// Resume after a crash between two selected files of one name: the first
+/// has its name by then, so the second is asked about, never left out
+/// without a word.
+///
+/// parity: OPS-038, OPS-026
+#[test]
+fn resume_asks_about_the_second_of_two_files_of_one_name() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let names = ["Spring/plan.txt", "Summer/plan.txt"];
+    let uris = names.map(|name| {
+        write(&src.join(name), name.as_bytes());
+        file_uri(&src.join(name))
+    });
+    let into = file_uri(&dst);
+    let journals = JournalFolder::new(src.join("journal")).saving_every(Duration::ZERO);
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        let journal = journals.start(TransferMode::Copy, &into, &uris).unwrap();
+        let context = OperationContext {
+            journal: Some(journal.journal()),
+            ..OperationContext::default()
+        };
+        let first = scan(TransferMode::Copy, &src, &names[..1], &dst);
+        block_on(run_resolved_transfer(&first, &[], &context, |_| {})).unwrap();
+        panic!("simulated crash");
+    }));
+    assert!(crashed.is_err());
+
+    let remaining = journals.collect().remove(0).remaining();
+    assert_eq!(remaining, uris[1..]);
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &remaining,
+        &into,
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    assert_eq!(conflict_names(&scan, &src), names[1..]);
+    let outcome = run(&scan, &[Resolution::KeepBoth]);
+
+    assert_eq!(outcome.result.done, uris[1..], "{:?}", outcome.result);
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), names[0].as_bytes());
+    assert_eq!(fs::read(dst.join("plan (2).txt")).unwrap(), names[1].as_bytes());
 }
