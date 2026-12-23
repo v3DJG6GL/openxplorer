@@ -69,6 +69,41 @@ pub fn write_zip_with_python(path: &Path, zipfile_method: &str, name: &str, data
     );
 }
 
+/// Writes a `.tar.gz` at `path` from `entries`, each `kind:name[:value]`
+/// (or another separator after the kind, for a name with a colon):
+/// `f` a file holding `value`, `d` a folder, `l` a symbolic link to
+/// `value`, `h` a hard link to `value`, `p` a FIFO. Any other kind is the
+/// raw typeflag (`S`, `V`, `3`, …) of a member holding `value`.
+///
+/// # Panics
+///
+/// When Python is missing or fails.
+pub fn write_tar(path: &Path, entries: &[&str]) {
+    let script = "import io, sys, tarfile\n\
+                  kinds = {'f': tarfile.REGTYPE, 'd': tarfile.DIRTYPE, 'l': tarfile.SYMTYPE,\n\
+                  \x20        'h': tarfile.LNKTYPE, 'p': tarfile.FIFOTYPE}\n\
+                  with tarfile.open(sys.argv[1], 'w:gz', format=tarfile.PAX_FORMAT) as archive:\n\
+                  \x20   for entry in sys.argv[2:]:\n\
+                  \x20       kind = entry[0]; name, value = (entry[2:].split(entry[1], 1) + [''])[:2]\n\
+                  \x20       member = tarfile.TarInfo(name); member.type = kinds.get(kind, kind.encode())\n\
+                  \x20       if kind in 'lh':\n\
+                  \x20           member.linkname = value; archive.addfile(member)\n\
+                  \x20       else:\n\
+                  \x20           data = value.encode(); member.size = len(data)\n\
+                  \x20           archive.addfile(member, io.BytesIO(data))\n";
+    let output = Command::new("python3")
+        .args(["-c", script])
+        .arg(path)
+        .args(entries)
+        .output()
+        .expect("Python 3 is required to write reference archives");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// `name` left out for `reason`.
 pub fn left_out(name: &str, reason: LeftOutMemberReason) -> LeftOutMember {
     LeftOutMember {

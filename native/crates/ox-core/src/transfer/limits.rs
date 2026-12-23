@@ -77,6 +77,16 @@ pub fn stores_symbolic_links(kind: Option<&str>) -> bool {
     StorageRules::of(kind).stores_links && !is_smb_mount
 }
 
+/// True when the file system GIO names `kind` is known to be one of
+/// Linux's own on this computer, which stores every Linux name as it is.
+/// False for every other one and for an unknown type: [`StorageRules`]
+/// says only what a file system is known to refuse. GIO names ext2, ext3
+/// and ext4 `ext3/ext4`.
+pub(crate) fn stores_every_name(kind: Option<&str>) -> bool {
+    let is_linux = |name| crate::admin_copy::TRUSTED_FILESYSTEMS.contains(&name);
+    kind.is_some_and(|kind| kind.split('/').all(is_linux))
+}
+
 /// The type of the file system that holds `path`, for its storage rules:
 /// GIO's `filesystem::type` (`gio_kind`), except that GIO names every FUSE
 /// file system `fuse` from the kernel's magic number. For those the mount
@@ -466,6 +476,39 @@ mod tests {
         );
         assert!(exfat.check_file_size("big.iso", u64::MAX).is_ok());
         assert_eq!(storable_name(OsStr::new("a:b*c?.txt")), OsStr::new("a_b_c_.txt"));
+    }
+
+    /// Only a file system known to be Linux's own is trusted with every
+    /// name; a share, a FUSE mount, Windows' file systems and an unknown
+    /// type are not.
+    ///
+    /// parity: ARC-014
+    #[test]
+    fn only_linux_file_systems_are_known_to_store_every_name() {
+        for kind in ["ext3/ext4", "ext4", "btrfs", "xfs", "f2fs", "tmpfs"] {
+            assert!(stores_every_name(Some(kind)), "{kind}");
+        }
+        for kind in [
+            "msdos",
+            "vfat",
+            "exfat",
+            "ntfs",
+            "ntfs3",
+            "fuseblk",
+            "fuse",
+            "cifs",
+            "smb2",
+            "smb3",
+            "nfs",
+            "v9fs",
+            "isofs",
+            "",
+            "/",
+            "ext4/ntfs",
+        ] {
+            assert!(!stores_every_name(Some(kind)), "{kind}");
+        }
+        assert!(!stores_every_name(None));
     }
 
     /// Windows' device names and names ending in a dot or a space cannot

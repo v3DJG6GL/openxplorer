@@ -13,7 +13,7 @@ use ox_core::transfer::{
 };
 
 use crate::transfer_support::{
-    local::{LocalNode, Provider},
+    local::{LocalNode, OnFilesystem, Provider},
     *,
 };
 
@@ -27,19 +27,6 @@ impl Provider for FatStick {
         Some(FilesystemInfo {
             kind: Some("msdos".into()),
             free: self.free,
-            id: None,
-        })
-    }
-}
-
-/// The Windows drive of a dual-boot computer, mounted with ntfs3.
-struct WindowsDrive;
-
-impl Provider for WindowsDrive {
-    fn filesystem(&self, _node: &LocalNode) -> Option<FilesystemInfo> {
-        Some(FilesystemInfo {
-            kind: Some("ntfs3".into()),
-            free: None,
             id: None,
         })
     }
@@ -64,7 +51,7 @@ fn names_windows_cannot_use_are_renamed_or_left_out_on_its_drive() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let questions = Arc::clone(&asked);
     let mut engine = fixture
-        .engine(Arc::new(WindowsDrive))
+        .engine(Arc::new(OnFilesystem(Some("ntfs3"))))
         .with_unstorable_question(move |item| {
             questions.lock().unwrap().push((item.name.clone(), item.reason));
             if item.name == "aux.log" {

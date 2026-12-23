@@ -9,9 +9,12 @@
 //! - ARC-012: the output is always a new folder in a real destination
 //!   folder; an existing name, even a file or a dangling link, stops it.
 //! - ARC-014 to ARC-017: every member is checked before anything is
-//!   written (see `plan`). Links that cannot be extracted safely and
-//!   special files are left out and named
-//!   ([`ExtractedFolder::left_out`]) instead of refusing the archive.
+//!   written (see `plan`), by the names the real destination can store:
+//!   every Linux name on one of Linux's own file systems on this computer,
+//!   and names every disk and share keeps anywhere else (`NameRules`).
+//!   Links that cannot be extracted safely and special files are left out
+//!   and named ([`ExtractedFolder::left_out`]) instead of refusing the
+//!   archive.
 //! - ARC-020: the write guard is asked about the destination folder, the
 //!   new folder and every path inside it before anything is written.
 //! - ARC-013: the contents are built in a private staging folder and
@@ -34,7 +37,7 @@ mod lift;
 mod limits;
 mod output;
 mod plan;
-pub(super) use plan::{check_link_target, is_readable_link};
+pub(super) use plan::{check_link_target, is_readable_link, NameRules};
 mod staging;
 mod unpack;
 
@@ -227,6 +230,10 @@ impl ZipExtractor {
     /// extraction rules and summarises it. Nothing is written. Blocking;
     /// see [`Self::inspect_in_background`].
     ///
+    /// The destination is not chosen yet, so only what no destination
+    /// takes is refused here. [`Self::extract`] checks the names again by
+    /// the rules of the real one.
+    ///
     /// # Errors
     ///
     /// The errors of reading the archive, the first refusal of the
@@ -238,7 +245,7 @@ impl ZipExtractor {
     ) -> Result<ExtractionSummary, ArchiveError> {
         let archive = open_archive(&self.opener, archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
-        let plan = plan(&archive, false, &self.limits, cancel)?;
+        let plan = plan(&archive, NameRules::Linux, false, &self.limits, cancel)?;
         Ok(plan.summary)
     }
 
@@ -282,14 +289,19 @@ impl ZipExtractor {
         let mut archive = open_archive_to_extract(&self.opener, &archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         // ARC-026: a copy out of the archive checks only what it copies.
-        let plan = match &self.selection {
-            Some(selected) => plan_selected(archive.members(), selected, &self.limits, cancel)?,
+        // The copies wait in a private folder on this computer, and where
+        // they are pasted or dropped is not known here, so `plan_selected`
+        // takes only names every destination keeps.
+        let plan = if let Some(selected) = &self.selection {
+            plan_selected(archive.members(), selected, &self.limits, cancel)?
+        } else {
             // ARC-012, ARC-016: a link is checked against the folder the
             // archive is unpacked in. Into an existing folder that is a
             // private folder whose items are then moved in beside what the
             // folder already holds, through which a link could lead
             // anywhere, so every link is left out there.
-            None => plan(&archive, self.into_existing, &self.limits, cancel)?,
+            let names = NameRules::of(destination.folder.as_ref(), cancel);
+            plan(&archive, names, self.into_existing, &self.limits, cancel)?
         };
         self.check_password(&mut archive, &plan)
             .map_err(|error| error.unless_cancelled(cancel))?;

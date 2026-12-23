@@ -151,6 +151,14 @@ and does not "improve" them away.
      items were not extracted" message that names them afterwards is part
      of the same decision, and has no setting either (the owner's
      decision, 2026-12-20).
+   - Extract all and Extract here keep names Windows cannot store (a
+     backslash, a colon, a dot or space at the end, a device name such as
+     `CON`, two names that differ only in case) when the destination is on
+     one of Linux's own file systems (ARC-014, ARC-015), in Pure Windows
+     mode as well, with no setting. Windows has no such names to compare
+     with: its own drives cannot hold them. Refusing or renaming them
+     would keep the user from their own files. Every other destination
+     still refuses the archive before anything is written.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

@@ -11,7 +11,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::extract::{check_link_target, is_readable_link};
+use super::extract::{check_link_target, is_readable_link, NameRules};
 use super::member_names::{is_previewable, is_safe_member};
 use super::preview::MAX_PREVIEW_BYTES;
 use super::source::{open_archive, ArchiveOpener, MemberLink};
@@ -227,9 +227,10 @@ pub(crate) fn is_listable(member: &ZipMember) -> bool {
 }
 
 /// ARC-004, ARC-016: true for a symbolic link the browser shows, as
-/// extracting keeps it: a safe name the archive records unaltered, and
-/// a target extracting accepts. A target the headers record (a TAR's,
-/// an ISO's) must be relative and stay inside the archive (the rule of
+/// extracting keeps it on every destination ([`NameRules::Portable`]): a
+/// safe name the archive records unaltered, and a target extracting
+/// accepts. A target the headers record (a TAR's, an ISO's) must be
+/// relative and stay inside the archive (the rule of
 /// [`check_link_target`]). A ZIP's or a 7z's target is the link's data,
 /// which listing does not read, so such a link shows when its target
 /// could be read ([`is_readable_link`]); extracting checks the target
@@ -246,7 +247,7 @@ fn is_listable_link(member: &ZipMember, link: MemberLink<'_>) -> bool {
         return false;
     }
     match link {
-        MemberLink::Target(target) => check_link_target(&segments, target),
+        MemberLink::Target(target) => check_link_target(&segments, target, NameRules::Portable),
         MemberLink::TargetInData => is_readable_link(member),
         MemberLink::None => false,
     }

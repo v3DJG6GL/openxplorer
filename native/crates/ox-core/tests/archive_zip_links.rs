@@ -10,6 +10,12 @@
 //! built here from fictional names.
 
 mod archive_support;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "archive tests use only the overridable local provider"
+)]
+mod transfer_support;
 
 use std::fs;
 use std::path::Path;
@@ -25,6 +31,7 @@ use archive_support::{
     file_type, file_uri, gio_factory, left_out, opener, Compression, ExtractionFixture, LocalFileOutput,
     TestMember,
 };
+use transfer_support::local::{LocalNode, OnFilesystem};
 
 /// A link member `name` to `target`, stored as `git archive` and Info-ZIP
 /// store one.
@@ -156,7 +163,8 @@ fn unsafe_and_unreadable_links_are_left_out_and_named() {
 /// share or Windows would read as another place or not at all (`...`, a
 /// trailing space or dot, a stream after a colon, a device name), or that
 /// holds a character hidden from view or reordering the text (U+0085,
-/// U+2028, a bidirectional override), is left out as unsafe.
+/// U+2028, a bidirectional override), is left out as unsafe. The folder is
+/// on a FAT stick: a Linux disk takes the names (`archive_linux_names.rs`).
 ///
 /// parity: ARC-014, ARC-016
 #[test]
@@ -180,8 +188,12 @@ fn a_target_with_a_name_no_member_could_have_is_left_out() {
     }
     members.push(link("kept", "notes.txt"));
     let fixture = fixture_with(&members);
+    let stick = LocalNode::factory(Arc::new(OnFilesystem(Some("msdos"))));
+    let mut extractor = fixture.extractor_with(stick, Arc::new(LocalFileOutput::owner_only()));
 
-    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
+    let extracted = fixture
+        .extract_with(&mut extractor, "Unpacked")
+        .expect("the rest extracts");
 
     let expected: Vec<LeftOutMember> = names
         .iter()

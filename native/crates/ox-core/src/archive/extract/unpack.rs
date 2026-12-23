@@ -16,8 +16,8 @@ use std::sync::Arc;
 use super::limits::WrittenBytes;
 use super::output::ExtractionOutput;
 use super::plan::{
-    check_link_target, ExtractionPlan, ExtractionSummary, LeftOutMember, LeftOutMemberReason, PathKind,
-    PlannedLink, PlannedMember, MAX_LINK_TARGET_LEN,
+    check_link_target, ExtractionPlan, ExtractionSummary, LeftOutMember, LeftOutMemberReason, NameRules,
+    PathKind, PlannedLink, PlannedMember, MAX_LINK_TARGET_LEN,
 };
 use super::staging::ExtractionStaging;
 use super::ZipExtractor;
@@ -25,7 +25,7 @@ use crate::archive::pool::OrderedPool;
 use crate::archive::progress::JobProgress;
 use crate::archive::source::OpenedArchive;
 use crate::archive::ArchiveError;
-use crate::transfer::{Cancellation, Node};
+use crate::transfer::{Cancellation, Node, TransferError};
 
 /// The size of the blocks data is copied in (64 KiB).
 const BLOCK_BYTES: usize = 64 * 1024;
@@ -180,7 +180,7 @@ impl<'a> Unpacking<'a> {
                     };
                     match target {
                         None => unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnreadableLink),
-                        Some(target) if !check_link_target(&member.segments, &target) => {
+                        Some(target) if !check_link_target(&member.segments, &target, plan.names) => {
                             unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnsafeLink);
                         }
                         Some(target) => links.push(PendingLink { member, name, target }),
@@ -195,7 +195,7 @@ impl<'a> Unpacking<'a> {
         }
         for link in links {
             self.cancel.check()?;
-            self.create_link(&folders, &link, &mut unpacked)?;
+            self.create_link(&folders, &link, plan.names, &mut unpacked)?;
         }
         Ok(unpacked)
     }
@@ -207,11 +207,14 @@ impl<'a> Unpacking<'a> {
     ///
     /// # Errors
     ///
-    /// [`ArchiveError::Cancelled`].
+    /// [`ArchiveError::Cancelled`], and [`TransferError::Exists`] where
+    /// the folder takes the link's name for another member's
+    /// ([`NameRules::Linux`]).
     fn create_link(
         &mut self,
         folders: &StagedFolders<'_>,
         link: &PendingLink<'_>,
+        names: NameRules,
         unpacked: &mut Unpacked,
     ) -> Result<(), ArchiveError> {
         let node = folders.file(&link.member.segments);
@@ -219,8 +222,11 @@ impl<'a> Unpacking<'a> {
             .extractor
             .output
             .create_link(node.as_ref(), &link.target, self.cancel);
-        if created.is_err() {
+        if let Err(error) = created {
             self.cancel.check()?;
+            if matches!(error, TransferError::Exists(_)) {
+                return Err(error.into());
+            }
             unpacked.leave_out(link.member.index, &link.name, LeftOutMemberReason::LinkNotCreated);
             return Ok(());
         }
@@ -229,7 +235,7 @@ impl<'a> Unpacking<'a> {
         // ARC-025: lifting the top folder out drops the first segment; the
         // link must stay inside without it.
         let inner = link.member.segments.get(1..).unwrap_or_default();
-        if inner.is_empty() || !check_link_target(inner, &link.target) {
+        if inner.is_empty() || !check_link_target(inner, &link.target, names) {
             unpacked.keeps_outer_folder = true;
         }
         Ok(())

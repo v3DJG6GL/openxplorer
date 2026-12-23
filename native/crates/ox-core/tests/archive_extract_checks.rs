@@ -9,10 +9,25 @@
 //! changed fields instead.
 
 mod archive_support;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "archive tests use only the overridable local provider"
+)]
+mod transfer_support;
+
+use std::sync::Arc;
 
 use ox_core::archive::{ArchiveError, ExtractionLimits, LeftOutMemberReason};
 
-use archive_support::{file_type, left_out, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
+use archive_support::{
+    file_type, left_out, Compression, ExtractionFixture, LocalFileOutput, TestMember, ENCRYPTED_FLAG,
+};
+use transfer_support::local::{LocalNode, OnFilesystem};
+
+/// File systems that do not store every Linux name, or are not known to:
+/// a FAT stick, a mounted share and one whose type cannot be read.
+const OTHER_FILESYSTEMS: [Option<&str>; 3] = [Some("msdos"), Some("cifs"), None];
 
 /// Member paths that all meet the same refusal.
 struct UnsafePaths {
@@ -24,6 +39,19 @@ struct UnsafePaths {
 /// after checking that nothing was written.
 fn refusal(fixture: &ExtractionFixture) -> ArchiveError {
     let error = fixture.extract("Unpacked").expect_err("the archive is refused");
+    fixture.assert_no_output();
+    error
+}
+
+/// Extracts the fixture's archive as `Unpacked` into a folder on the file
+/// system `kind` and returns the refusal, after checking that nothing was
+/// written.
+fn refusal_on(fixture: &ExtractionFixture, kind: Option<&'static str>) -> ArchiveError {
+    let factory = LocalNode::factory(Arc::new(OnFilesystem(kind)));
+    let mut extractor = fixture.extractor_with(factory, Arc::new(LocalFileOutput::owner_only()));
+    let error = fixture
+        .extract_with(&mut extractor, "Unpacked")
+        .expect_err("the archive is refused");
     fixture.assert_no_output();
     error
 }
@@ -43,6 +71,7 @@ fn refusal_with(fixture: &ExtractionFixture, limits: ExtractionLimits) -> Archiv
 /// Python checked only that each is refused; here each refusal is named.
 /// Differs: `a\evil` is no longer refused, because a backslash now
 /// separates folders as Windows tools write them (`archive_backslashes.rs`).
+/// A Linux disk takes some of these names (`archive_linux_names.rs`).
 ///
 /// parity: ARC-014
 #[test]
@@ -79,7 +108,9 @@ fn unsafe_member_paths_are_refused_with_nothing_written() {
                 TestMember::file(name, b"bad"),
             ]);
 
-            assert_eq!(refusal(&fixture), group.expected, "{name:?}");
+            for kind in OTHER_FILESYSTEMS {
+                assert_eq!(refusal_on(&fixture, kind), group.expected, "{name:?} on {kind:?}");
+            }
         }
     }
 }
@@ -138,6 +169,7 @@ struct AliasCase {
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_case_and_unicode_aliases`.
+/// Differs: a Linux disk takes them as two names (`archive_linux_names.rs`).
 ///
 /// parity: ARC-015
 #[test]
@@ -166,13 +198,15 @@ fn names_differing_only_in_case_or_unicode_form_are_refused() {
             TestMember::file(case.second, b"b"),
         ]);
 
-        assert_eq!(
-            refusal(&fixture),
-            case.expected,
-            "{} and {}",
-            case.first,
-            case.second
-        );
+        for kind in OTHER_FILESYSTEMS {
+            assert_eq!(
+                refusal_on(&fixture, kind),
+                case.expected,
+                "{} and {} on {kind:?}",
+                case.first,
+                case.second
+            );
+        }
     }
 }
 

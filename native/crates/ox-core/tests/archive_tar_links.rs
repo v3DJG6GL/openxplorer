@@ -19,37 +19,7 @@ use ox_core::archive::{
 };
 use ox_core::transfer::Cancellation;
 
-use archive_support::{file_uri, left_out, opener, ExtractionFixture};
-
-/// Writes a `.tar.gz` at `path` from `entries`, each `kind:name[:value]`:
-/// `f` a file holding `value`, `d` a folder, `l` a symbolic link to
-/// `value`, `h` a hard link to `value`, `p` a FIFO. Any other kind is the
-/// raw typeflag (`S`, `V`, `3`, …) of a member holding `value`.
-fn write_tar(path: &Path, entries: &[&str]) {
-    let script = "import io, sys, tarfile\n\
-                  kinds = {'f': tarfile.REGTYPE, 'd': tarfile.DIRTYPE, 'l': tarfile.SYMTYPE,\n\
-                  \x20        'h': tarfile.LNKTYPE, 'p': tarfile.FIFOTYPE}\n\
-                  with tarfile.open(sys.argv[1], 'w:gz', format=tarfile.PAX_FORMAT) as archive:\n\
-                  \x20   for entry in sys.argv[2:]:\n\
-                  \x20       kind, name, value = (entry.split(':', 2) + [''])[:3]\n\
-                  \x20       member = tarfile.TarInfo(name); member.type = kinds.get(kind, kind.encode())\n\
-                  \x20       if kind in 'lh':\n\
-                  \x20           member.linkname = value; archive.addfile(member)\n\
-                  \x20       else:\n\
-                  \x20           data = value.encode(); member.size = len(data)\n\
-                  \x20           archive.addfile(member, io.BytesIO(data))\n";
-    let output = Command::new("python3")
-        .args(["-c", script])
-        .arg(path)
-        .args(entries)
-        .output()
-        .expect("Python 3 is required to write reference archives");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use archive_support::{file_uri, left_out, opener, write_tar, ExtractionFixture};
 
 /// The fixture's archive written from `entries`.
 fn fixture_with(entries: &[&str]) -> ExtractionFixture {

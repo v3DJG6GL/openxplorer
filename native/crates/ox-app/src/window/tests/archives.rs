@@ -691,19 +691,67 @@ fn extract_all_never_takes_the_panel_from_an_operation_started_meanwhile() {
     test.window.end_operation();
 }
 
-/// Writes `Site.tar.gz` holding `Docs/a.txt` into `fixture`, with
-/// Python's `tarfile`.
-fn write_tar_gz(fixture: &Fixture) {
+/// Writes `Site.tar.gz` holding `members`, each with the text `first`,
+/// into `fixture`, with Python's `tarfile`.
+fn write_tar_gz(fixture: &Fixture, members: &[&str]) {
     let script = "import io, sys, tarfile\n\
                   with tarfile.open(sys.argv[1], 'w:gz') as archive:\n\
-                  \x20   member = tarfile.TarInfo('Docs/a.txt'); member.size = 5\n\
-                  \x20   archive.addfile(member, io.BytesIO(b'first'))\n";
+                  \x20   for name in sys.argv[2:]:\n\
+                  \x20       member = tarfile.TarInfo(name); member.size = 5\n\
+                  \x20       archive.addfile(member, io.BytesIO(b'first'))\n";
     let status = std::process::Command::new("python3")
         .args(["-c", script])
         .arg(fixture.path("Site.tar.gz"))
+        .args(members)
         .status()
         .expect("Python 3 writes the fixture archive");
     assert!(status.success());
+}
+
+/// An archive with names only Linux can store passes the Extract dialog's
+/// check, goes into an existing folder with those names, and Undo takes
+/// exactly those items away; Extract here lifts its lone top folder and
+/// Undo takes that away too. A backslash is never read as a folder.
+///
+/// parity: ARC-009, ARC-014, ARC-025, OPS-029
+#[gtk::test]
+fn names_only_linux_can_store_extract_and_undo() {
+    super::file_ops_support::require_private_trash();
+    let fixture = Fixture::standard();
+    write_tar_gz(&fixture, &["dir\\.name/plan:a.txt", "Tide.txt", "tide.txt"]);
+    fs::create_dir(fixture.path("dir")).expect("a folder with the start of the name");
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Site.tar.gz");
+    test.activate("extract-all", None);
+    let frame = test.wait_for_dialog("the Extract dialog");
+    wait_until("the check", || {
+        texts(&frame).iter().any(|text| text.ends_with("unpacked"))
+    });
+    descendants::<gtk::Entry>(&frame)[0].set_text(&fixture.root().display().to_string());
+    press(&frame, "Extract");
+    let names = ["dir\\.name/plan:a.txt", "Tide.txt", "tide.txt"];
+    wait_until("the extracted items", || {
+        names.iter().all(|name| fixture.path(name).exists())
+    });
+    super::file_ops_support::assert_ended_without_a_message(&test);
+
+    test.activate("undo", None);
+    wait_until("the extracted items to go", || {
+        !fixture.path("dir\\.name").exists() && names.iter().all(|name| !fixture.path(name).exists())
+    });
+    wait_until("the undo to end", || !test.window.is_writing_files());
+    assert!(fixture.path("dir").is_dir(), "the other folder stays");
+
+    write_tar_gz(&fixture, &["dir\\.name/plan:a.txt"]);
+    test.select_named("Site.tar.gz");
+    test.activate("extract-here", None);
+    wait_until("the lifted folder", || {
+        fixture.path("dir\\.name/plan:a.txt").exists() && !fixture.path("Site").exists()
+    });
+    super::file_ops_support::assert_ended_without_a_message(&test);
+    test.activate("undo", None);
+    wait_until("the lifted folder to go", || !fixture.path("dir\\.name").exists());
+    assert!(fixture.path("dir").is_dir(), "the other folder stays");
 }
 
 /// A .tar.gz opens in the archive browser window when archives open in
@@ -715,7 +763,7 @@ fn write_tar_gz(fixture: &Fixture) {
 #[gtk::test]
 fn a_compressed_tar_is_browsed_and_extracted_unless_archives_open_elsewhere() {
     let fixture = Fixture::standard();
-    write_tar_gz(&fixture);
+    write_tar_gz(&fixture, &["Docs/a.txt"]);
     let test = opening_zips_in_the_window(&fixture);
     test.select_named("Site.tar.gz");
 

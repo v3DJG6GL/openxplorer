@@ -27,7 +27,7 @@ use ox_core::transfer::{
 };
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 
-pub use provider::{local, Provider};
+pub use provider::{local, OnFilesystem, Provider};
 
 /// The local path behind any URI this double produces
 /// (`<scheme>://<authority>/<escaped path>`), whatever its scheme.

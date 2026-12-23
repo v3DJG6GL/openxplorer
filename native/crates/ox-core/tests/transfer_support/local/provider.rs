@@ -142,6 +142,19 @@ pub trait Provider: Send + Sync + 'static {
     }
 }
 
+/// Local folders on the file system GIO names this, or on one whose type
+/// cannot be read.
+pub struct OnFilesystem(pub Option<&'static str>);
+
+impl Provider for OnFilesystem {
+    fn filesystem(&self, _node: &LocalNode) -> Option<FilesystemInfo> {
+        Some(FilesystemInfo {
+            kind: self.0.map(String::from),
+            ..FilesystemInfo::default()
+        })
+    }
+}
+
 /// Plain `LocalNode` behaviour with no overrides.
 pub struct Local;
 
