@@ -69,7 +69,6 @@ use super::staging::{already_removed, clean_staging};
 use super::stream_copy::{copy_checked, copy_resumed, FileStep};
 use super::types::{progress_fraction, ByteProgress, ConflictPolicy, NumberedEntry, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
-use crate::location::ItemKind;
 
 /// What an entry's copy made in the staging folder it goes into.
 #[derive(Debug, Default)]
@@ -885,7 +884,7 @@ impl<'a> Copier<'a> {
     /// `error` says why that failed. Nor is it when a twin's name is taken
     /// and the copy does not number ([`Self::numbering`]).
     fn found_under_name(
-        &self,
+        &mut self,
         target: &dyn Node,
         made: &Made,
         error: &TransferError,
@@ -898,14 +897,24 @@ impl<'a> Copier<'a> {
             return Ok(Found::Part(found));
         }
         let is_refused = made.is_refused(error);
-        if !is_refused {
-            match found.info(Some(self.cancel)) {
+        if is_refused {
+            // Another entry's, as it seems: no need to list the folder.
+            if self.numbers && self.names.has_stored(name) {
+                return Ok(Found::Twin);
+            }
+        } else {
+            let info = found.info(Some(self.cancel));
+            // No answer because of the user's cancellation is no outage.
+            self.cancel.check()?;
+            match info {
                 Err(query) if already_removed(found.as_ref(), &query) => return Ok(Found::Nothing),
                 Err(_) => return Ok(Found::Unknown),
                 Ok(_) => {}
             }
         }
-        let listed = match target.children(Some(self.cancel)) {
+        let listed = target.children(Some(self.cancel));
+        self.cancel.check()?;
+        let listed = match listed {
             Ok(listed) => listed,
             Err(_) if is_refused => return Err(name_taken(found.as_ref())),
             Err(_) => return Ok(Found::Unknown),
@@ -956,11 +965,8 @@ impl<'a> Copier<'a> {
             return Ok(None);
         };
         if self.numbers {
-            let item_kind = match kind {
-                NodeKind::Directory => ItemKind::Folder,
-                _ => ItemKind::File,
-            };
-            let Some(free) = self.names.name_for(&child.name(), name.clone(), item_kind) else {
+            let named = self.names.name_for(&child.name(), name.clone(), kind.item_kind());
+            let Some(free) = named else {
                 return Err(name_taken(child_node(target, &name)?.as_ref()));
             };
             made.numbered = free != name;

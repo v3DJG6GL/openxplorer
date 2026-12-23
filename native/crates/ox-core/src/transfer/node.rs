@@ -17,6 +17,7 @@ use super::error::TransferError;
 use super::limits::FilesystemInfo;
 use super::staging::clean_staging;
 use super::stream_copy::{ReadStream, WriteStream};
+use crate::location::ItemKind;
 
 /// What an item is, queried without following symbolic links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,16 @@ pub enum NodeKind {
     Symlink,
     /// Sockets, devices, FIFOs and anything else the engine never copies.
     Special,
+}
+
+impl NodeKind {
+    /// The kind a number is added to its name for.
+    pub(crate) fn item_kind(self) -> ItemKind {
+        match self {
+            NodeKind::Directory => ItemKind::Folder,
+            _ => ItemKind::File,
+        }
+    }
 }
 
 /// The metadata the engine needs about one item.

@@ -6,6 +6,7 @@
 //! and the copy of one item (staging, publishing, device checks) is in
 //! `staged_copy.rs`.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,7 @@ use super::commit::commit_replace;
 use super::conflicts::Placement;
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
+use super::entry_names::EntryNames;
 use super::error::TransferError;
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
@@ -25,7 +27,7 @@ use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
-use super::names::child_node;
+use super::names::{child_node, name_taken};
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
@@ -35,10 +37,11 @@ use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
-    progress_fraction, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
-    TransferResult,
+    progress_fraction, ConflictPolicy, ItemCount, Landed, NumberedEntry, Operation, Progress, ProgressScope,
+    TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
+use crate::location::share_key;
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -86,6 +89,11 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// The names in each folder that folders were merged into
+    /// ([`Self::run_merging`]), by the folder's address.
+    merged_names: HashMap<String, EntryNames>,
+    /// Those in the folder the current run merges into.
+    names: Option<EntryNames>,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -244,6 +252,8 @@ impl TransferEngine {
             copying: Copying::default(),
             journal: None,
             resume: None,
+            merged_names: HashMap::new(),
+            names: None,
         }
     }
 
@@ -479,6 +489,37 @@ impl TransferEngine {
             &uris,
             cancel,
         )
+    }
+
+    /// [`run`](Self::run) for the items of a folder that is merged into the
+    /// folder of its name at `folder_uri`. An item whose name is taken by
+    /// one this engine put there gets a number, as in a new folder
+    /// (XFER-002): the destination may take `readme` for `README`.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    pub fn run_merging(
+        &mut self,
+        operation: Operation<'_>,
+        folder_uri: &str,
+        uris: &[String],
+        cancel: &Cancellation,
+    ) -> Result<TransferResult, TransferError> {
+        // Two merged folders may be one there too, such as `Docs` and `docs`.
+        let address = glib::Uri::unescape_string(folder_uri, None);
+        let key = share_key(address.as_deref().unwrap_or(folder_uri));
+        let mut names = self.merged_names.remove(&key).unwrap_or_default();
+        names.add(
+            uris.iter()
+                .filter_map(|uri| (self.factory)(uri).ok())
+                .map(|item| item.name()),
+        );
+        self.names = Some(names);
+        let result = self.run(operation, uris, cancel);
+        self.merged_names
+            .extend(self.names.take().map(|names| (key, names)));
+        result
     }
 
     /// Copies or moves `uris` into the folder at `folder_uri`.
@@ -1089,16 +1130,51 @@ impl TransferEngine {
         }
         self.unstorable.start_item(source, batch.cancel);
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(source, Some(selected.kind), batch.cancel)? else {
+        let Fix::Name(storable) = self.unstorable.fix(source, Some(selected.kind), batch.cancel)? else {
             return Ok(ItemOutcome::Skipped);
         };
-        let free = placement.takes_as_free(&name);
-        let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
-        let Some(destination) = placed else {
-            return Ok(ItemOutcome::Skipped);
+        let own = source.name();
+        let mut name = storable.clone();
+        // An item's own name is asked for first: the destination may tell it
+        // from the one that needed a number before.
+        let mut may_ask = storable == own;
+        let (destination, free) = loop {
+            if let Some(names) = self.names.as_mut().filter(|_| !may_ask) {
+                let named = names.name_for(&own, storable.clone(), selected.kind.item_kind());
+                name = named.ok_or_else(|| name_taken(source))?;
+            }
+            may_ask = false;
+            // Only an item's own name is skipped when it is taken since.
+            let free = name == storable && placement.takes_as_free(&name);
+            let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
+            if let Some(destination) = placed {
+                break (destination, free);
+            }
+            let Some(names) = &mut self.names else {
+                return Ok(ItemOutcome::Skipped);
+            };
+            if name == storable && !names.has_stored(&name) {
+                return Ok(ItemOutcome::Skipped);
+            }
+            names.refuse(&name);
         };
         let destination = destination.as_ref();
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
+        // Also when the copy is there but the original could not go.
+        if let Some(names) = self
+            .names
+            .as_mut()
+            .filter(|_| outcome.is_ok() || staging.is_published)
+        {
+            names.store(&own, &name);
+            if name != storable {
+                let item = NumberedEntry {
+                    path: source.display_name(),
+                    new_name: name.to_string_lossy().into_owned(),
+                };
+                staging.numbered.insert(0, item);
+            }
+        }
         match outcome {
             // Taken since the folder was listed: skipped, as when it is
             // found taken right before. Nothing was overwritten.

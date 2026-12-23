@@ -59,8 +59,8 @@ use super::progress::throttled;
 use super::recycle_bin::restore_trashed_since;
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
-    gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
-    unix_seconds_now, TransferOutcome, TransferRequest,
+    gio_transfer_engine, gio_transfer_engine_reporting_all, merge_on_engine, run_on_engine,
+    run_renamed_on_engine, unix_seconds_now, TransferOutcome, TransferRequest,
 };
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
@@ -402,6 +402,15 @@ impl<'a> Run<'a> {
         Ok(self.add(part))
     }
 
+    /// [`Self::step`] for `item` alone.
+    fn step_item(
+        &mut self,
+        item: &PlannedItem,
+        run: impl FnOnce(&mut Self) -> Result<TransferOutcome, OpsError>,
+    ) -> Result<bool, OpsError> {
+        self.step(&item.destination_folder, std::slice::from_ref(&item.uri), run)
+    }
+
     /// What the items without a conflict did, to go on with later.
     fn into_free_items_done(self) -> FreeItemsDone {
         let job = lock(&self.job).clone();
@@ -432,7 +441,13 @@ impl<'a> Run<'a> {
                         destination_folder: Some(folder.clone()),
                         policy,
                     };
-                    let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
+                    let ran = |run: &mut Self| {
+                        if folder == scan.destination_folder {
+                            run_on_engine(&mut run.engine, &request, run.context)
+                        } else {
+                            merge_on_engine(&mut run.engine, &folder, &request, run.context)
+                        }
+                    };
                     if self.step(&folder, chunk, ran)? {
                         return Ok(true);
                     }
@@ -471,7 +486,7 @@ impl<'a> Run<'a> {
                     Resolution::KeepBoth => run.keep_both(item, conflict),
                     _ => run.replace(item, conflict),
                 };
-                if self.step(&item.destination_folder, std::slice::from_ref(&item.uri), ran)? {
+                if self.step_item(item, ran)? {
                     return Ok(());
                 }
             }
@@ -1037,7 +1052,12 @@ mod tests {
                 new_name: "readme (2)".to_owned(),
             });
 
-            assert!(!run.step(folder, &[], |_| Ok(part)).unwrap());
+            let item = PlannedItem {
+                uri: "file:///home/demo/docs".to_owned(),
+                destination_folder: folder.to_owned(),
+                kind: PlannedKind::Conflict(0),
+            };
+            assert!(!run.step_item(&item, |_| Ok(part)).unwrap());
 
             assert_eq!(run.total.result.numbered[0].path, expected);
         }

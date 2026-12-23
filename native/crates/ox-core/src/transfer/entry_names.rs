@@ -38,6 +38,10 @@ pub(crate) struct EntryNames {
     taken: HashSet<String>,
     /// How many items this copy has in the staging folder.
     stored: usize,
+    /// The names of the entries there, whose keys join `stored_keys` once
+    /// they are needed.
+    stored_names: Vec<OsString>,
+    stored_keys: HashSet<String>,
     /// How many names were refused for the entry being copied.
     refused: usize,
 }
@@ -49,6 +53,21 @@ impl EntryNames {
             own: own.collect(),
             ..Self::default()
         }
+    }
+
+    /// Adds the entries called `own` of a folder that is merged into the
+    /// same one.
+    pub(crate) fn add(&mut self, own: impl Iterator<Item = OsString>) {
+        self.own.extend(own);
+        self.own_keys = None;
+    }
+
+    /// Whether `name` is that of an entry this copy stored, as a
+    /// destination that ignores case compares it.
+    pub(crate) fn has_stored(&mut self, name: &OsStr) -> bool {
+        let new = self.stored_names.drain(..);
+        self.stored_keys.extend(new.map(|name| key_of(&name)));
+        self.stored_keys.contains(&key_of(name))
     }
 
     /// The name to store the entry `own` of kind `kind` under, which the
@@ -114,6 +133,7 @@ impl EntryNames {
     /// Counts the entry `own`, which is stored as `name`.
     pub(crate) fn store(&mut self, own: &OsStr, name: &OsStr) {
         self.stored += 1;
+        self.stored_names.push(name.to_owned());
         if own != name {
             self.taken.insert(key_of(name));
         }
@@ -184,6 +204,15 @@ mod tests {
         assert_eq!(given(&mut names, "c:d", "c_d"), "c_d");
     }
 
+    /// parity: XFER-028, OPS-026
+    #[test]
+    fn the_names_of_a_second_merged_folder_count_too() {
+        let mut names = names(&["a:b"]);
+        assert_eq!(given(&mut names, "a:b", "a_b"), "a_b");
+        names.add(["a?c", "A_C"].map(OsString::from).into_iter());
+        assert_eq!(given(&mut names, "a?c", "a_c"), "a_c (2)");
+    }
+
     /// parity: XFER-002
     #[test]
     fn numbers_fit_255_bytes_and_need_a_name_that_is_text() {
@@ -230,6 +259,10 @@ mod tests {
         names.refuse("a".as_ref());
         assert!(!names.is_taken_by_an_entry(1), "one item has one name");
         names.start_entry();
+        assert!(
+            names.is_taken_by_an_entry(1),
+            "the next entry was not refused yet"
+        );
         names.store_part();
         assert!(names.is_taken_by_an_entry(2));
         names.remove_part();

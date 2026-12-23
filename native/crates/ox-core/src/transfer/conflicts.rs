@@ -12,7 +12,7 @@ use super::names::child_node;
 use super::node::{Node, NodeKind};
 use super::share_listing::FreeNames;
 use super::types::{ConflictPolicy, TransferMode};
-use crate::location::{new_copy_name, ItemKind};
+use crate::location::new_copy_name;
 
 /// XFER-008: "Keep both" tries `- Copy`, then `- Copy (2)` up to
 /// `- Copy (9999)`, then gives up.
@@ -137,14 +137,9 @@ impl Placement<'_> {
                  Rename it before choosing Keep both.",
             )));
         };
-        let item_kind = if kind == NodeKind::Directory {
-            ItemKind::Folder
-        } else {
-            ItemKind::File
-        };
         for number in 1..MAX_COPY_NUMBER {
             cancel.check()?;
-            let name = new_copy_name(source_name, number, item_kind)?;
+            let name = new_copy_name(source_name, number, kind.item_kind())?;
             let candidate = child_node(self.destination_folder, &name)?;
             if !candidate.exists(Some(cancel)) {
                 return Ok(candidate);

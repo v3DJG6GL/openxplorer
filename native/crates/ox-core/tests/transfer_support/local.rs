@@ -311,7 +311,7 @@ impl Node for LocalNode {
 
     fn is_directory(&self, cancel: Option<&Cancellation>) -> Result<bool, TransferError> {
         check_cancelled(cancel)?;
-        Ok(self.path.is_dir())
+        Ok(self.provider.is_directory(self))
     }
 
     fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {

@@ -106,6 +106,8 @@ pub(crate) struct ItemStaging {
     /// the original ([`Node::flush`]). Empty where the backend reports no
     /// identity.
     pub(crate) published: Vec<ItemIdentity>,
+    /// Whether the copy is there under its final name.
+    pub(crate) is_published: bool,
     /// The entries of the item that got a number; none unless the copy was
     /// published.
     pub(crate) numbered: Vec<NumberedEntry>,
@@ -222,7 +224,8 @@ impl StagedCopy<'_> {
             .collect();
         let name = StagedName::new(&stage_name, &inner, &self.destination.display_name());
         let built = self.build_and_publish(&name, staging, resumed);
-        if built.is_err() {
+        staging.is_published = built.is_ok();
+        if !staging.is_published {
             staging.numbered.clear();
         }
         let item = self.source.display_name();

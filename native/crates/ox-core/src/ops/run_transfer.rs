@@ -21,8 +21,8 @@ use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise, require_item_uri};
 use crate::transfer::{
-    ConflictPolicy, Landed, Node, NodeFactory, Operation, Progress, TransferEngine, TransferMode,
-    TransferResult,
+    ConflictPolicy, Landed, Node, NodeFactory, Operation, Progress, TransferEngine, TransferError,
+    TransferMode, TransferResult,
 };
 
 /// One copy, move, Trash or permanent delete, in the app's protocol.
@@ -90,6 +90,30 @@ pub(super) fn run_on_engine(
     request: &TransferRequest,
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
+    run_checked(request, context, |operation, items| {
+        engine.run(operation, items, &context.cancel)
+    })
+}
+
+/// [`run_on_engine`] for the items of a folder that is merged into the
+/// folder of its name, `folder` ([`TransferEngine::run_merging`]).
+pub(super) fn merge_on_engine(
+    engine: &mut TransferEngine,
+    folder: &str,
+    request: &TransferRequest,
+    context: &OperationContext,
+) -> Result<TransferOutcome, OpsError> {
+    run_checked(request, context, |operation, items| {
+        engine.run_merging(operation, folder, items, &context.cancel)
+    })
+}
+
+/// Checks `request` and has `run` carry it out.
+fn run_checked(
+    request: &TransferRequest,
+    context: &OperationContext,
+    run: impl FnOnce(Operation<'_>, &[String]) -> Result<TransferResult, TransferError>,
+) -> Result<TransferOutcome, OpsError> {
     // OPS-035: the Python bridge refuses the whole request, before any
     // item changes, when one of them is a share or device root.
     let items = request
@@ -110,7 +134,7 @@ pub(super) fn run_on_engine(
         items
     };
     let tracking = RunTracking::before_run(operation);
-    let result = engine.run(operation, &items, &context.cancel)?;
+    let result = run(operation, &items)?;
     Ok(tracking.finish(result))
 }
 

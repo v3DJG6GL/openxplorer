@@ -1186,3 +1186,50 @@ fn replace_recognises_done_when_scan_holds_raw_gio_uri() {
     };
     assert_eq!(replaced, &[target_file]);
 }
+
+/// Two folders of one name are merged into the one that is there. What both
+/// hold and it does not arrives twice, the second time with a number, which
+/// the outcome lists from the selected folder on, and Undo takes both back.
+///
+/// parity: OPS-026, XFER-002
+#[test]
+fn what_two_merged_folders_both_hold_arrives_with_a_number() {
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("Spring/Photos/2026/pier.jpg"), b"spring");
+        write(&src.join("Summer/Photos/2026/pier.jpg"), b"summer");
+        write(&dst.join("Photos/2026/map.jpg"), b"there");
+
+        let scan = scan(mode, &src, &["Spring/Photos", "Summer/Photos"], &dst);
+        assert!(!scan.has_conflicts(), "{scan:?}");
+        let outcome = run(&scan, &[]);
+
+        let result = &outcome.result;
+        assert!(
+            result.skipped.is_empty() && result.errors.is_empty(),
+            "{result:?}"
+        );
+        let numbered: Vec<_> = result
+            .numbered
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.new_name.as_str()))
+            .collect();
+        assert_eq!(numbered, [("Photos/2026/pier.jpg", "pier (2).jpg")]);
+        let there = dst.join("Photos/2026");
+        assert_eq!(fs::read(there.join("pier.jpg")).unwrap(), b"spring");
+        assert_eq!(fs::read(there.join("pier (2).jpg")).unwrap(), b"summer");
+        let is_move = mode == TransferMode::Move;
+        assert_eq!(src.join("Summer/Photos").exists(), !is_move);
+
+        if is_move {
+            let undo = outcome.undo.expect("a move can be undone");
+            block_on(reverse(&undo, &OperationContext::default(), |_| {})).expect("an accepted Undo");
+            assert_eq!(
+                fs::read(src.join("Summer/Photos/2026/pier.jpg")).unwrap(),
+                b"summer"
+            );
+            assert_eq!(fs::read_dir(&there).unwrap().count(), 1);
+        }
+    }
+}

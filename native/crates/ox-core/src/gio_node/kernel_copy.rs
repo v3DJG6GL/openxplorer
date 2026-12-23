@@ -32,8 +32,9 @@ pub(crate) const STEP: u64 = 16 * 1024 * 1024;
 
 /// Copies the regular file at `source` to the new file at `target`,
 /// reporting the bytes copied so far and the file's size to `progress`,
-/// first 0 once the new file is created, then after each step. Returns `false`, with nothing created, when the file
-/// is not one copied here, so the caller copies it its own way.
+/// first 0 once the new file is created, then after each step. Returns
+/// `false`, with nothing created, when the file is not one copied here, so
+/// the caller copies it its own way.
 ///
 /// The new file is created exclusively and owner-only, never through a
 /// link, like the engine's own streamed copies; the caller gives it the

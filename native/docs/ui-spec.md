@@ -115,7 +115,8 @@ and does not "improve" them away.
      takes for one, such as `README` and `readme` on a share, both arrive,
      the later one with a number as "Keep both" gives it (`readme (2)`); so
      do `a:b`, stored as `a_b`, and an `a_b` beside it, which keeps its name
-     (the owner's decision, 2026-12-23). When the action ends, also by Cancel,
+     (the owner's decision, 2026-12-23). The same holds for what folders
+     merged into an existing one bring there. When the action ends, also by Cancel,
      the message "Some items were renamed" says "These names were already
      taken in this location, so they were changed:" and lists what arrived
      with a number, as `Project/readme → readme (2)`, at most 20 and then a

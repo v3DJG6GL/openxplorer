@@ -5,8 +5,9 @@
 //! lost.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,8 +16,8 @@ use std::time::Duration;
 
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, CopyOptions, CopyVerify, FailedItem, FailureAnswer, FilesystemInfo,
-    ItemIdentity, JournalFolder, Node, NodeInfo, Operation, Progress, TransferError, TransferMode,
-    TransferResult, UnstorableAnswer, WriteStream,
+    ItemIdentity, JournalFolder, Node, NodeInfo, Operation, Progress, TransferEngine, TransferError,
+    TransferMode, TransferResult, UnstorableAnswer, WriteStream,
 };
 
 use crate::transfer_support::{
@@ -37,6 +38,9 @@ enum Fails {
     MidwayUnsaid,
 }
 
+/// The letters [`Trouble::Accents`] takes for an `e`.
+const ACCENTED: [char; 9] = ['è', 'é', 'ê', 'ë', 'ē', 'ĕ', 'ė', 'ę', 'ě'];
+
 /// What the destination is; each ignores case in names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -56,6 +60,8 @@ enum Trouble {
     /// Before the file of this name is copied, another program creates one
     /// called so, in capitals.
     Stranger(&'static str),
+    /// Before `readme` is copied, another program takes `readme (2)`.
+    NumberTaken,
     /// The server calls every name taken.
     AllTaken,
     /// The first question about this name gets no answer.
@@ -63,6 +69,11 @@ enum Trouble {
     /// The first two questions about this name are answered "not found", as
     /// a phone does for a file it did not list yet.
     Unlisted(&'static str),
+    /// The user cancels while the question of this kind, about what a failed
+    /// file left there, waits for its answer.
+    Cancelled(&'static str),
+    /// The server also takes names for one that differ in an accent.
+    Accents,
     /// The app crashes when the file of this name is copied.
     Crash(&'static str),
     /// The file of this name takes long, so those handed out after it end
@@ -108,11 +119,18 @@ impl CaseShare {
         let Ok(below) = node.local_path().strip_prefix(&self.root) else {
             return node.clone();
         };
+        let key = |name: &OsStr| {
+            let name = name.to_string_lossy().to_lowercase();
+            if matches!(self.trouble, Some(Trouble::Accents)) {
+                return name.replace(ACCENTED, "e");
+            }
+            name
+        };
         let mut path = self.root.clone();
         for name in below {
-            let wanted = name.to_string_lossy().to_lowercase();
+            let wanted = key(name);
             let mut listed = fs::read_dir(&path).into_iter().flatten().flatten();
-            let found = listed.find(|entry| entry.file_name().to_string_lossy().to_lowercase() == wanted);
+            let found = listed.find(|entry| key(&entry.file_name()) == wanted);
             path.push(found.map_or_else(|| name.to_owned(), |entry| entry.file_name()));
         }
         node.at(path)
@@ -139,6 +157,24 @@ impl CaseShare {
         let question = (kind, node.name());
         let questions = self.questions.lock().unwrap();
         questions.iter().filter(|asked| **asked == question).count()
+    }
+
+    /// Lets the user cancel at the question `kind` about `node`, as
+    /// [`Trouble::Cancelled`] says.
+    fn cancel_at(
+        &self,
+        kind: &str,
+        node: &LocalNode,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        let concerns_file = kind == "children" || node.name() == "7.txt";
+        let is_time = matches!(self.trouble, Some(Trouble::Cancelled(at)) if at == kind);
+        if let Some(cancel) = cancel.filter(|_| is_time && concerns_file && self.is_inside(node.local_path()))
+        {
+            cancel.cancel();
+            return Err(TransferError::Cancelled);
+        }
+        Ok(())
     }
 
     fn is_failing(&self, node: &LocalNode) -> bool {
@@ -175,6 +211,10 @@ impl Provider for CaseShare {
         self.place == Place::Phone
     }
 
+    fn is_directory(&self, node: &LocalNode) -> bool {
+        self.stored(node).local_path().is_dir()
+    }
+
     fn exists(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> bool {
         self.asked("exists", node);
         self.stored(node).local_exists()
@@ -182,6 +222,7 @@ impl Provider for CaseShare {
 
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         self.asked("info", node);
+        self.cancel_at("info", node, cancel)?;
         if self.is_inside(node.local_path()) {
             let times = self.times_asked("info", node);
             match self.trouble {
@@ -206,6 +247,7 @@ impl Provider for CaseShare {
             return Err(TransferError::PermissionDenied("Permission denied".into()));
         }
         self.asked("children", node);
+        self.cancel_at("children", node, cancel)?;
         let mut children = self.stored(node).local_children(cancel)?;
         children.sort_by_key(|child| child.name());
         if self.lower_first {
@@ -240,6 +282,12 @@ impl Provider for CaseShare {
             Some(Trouble::Stranger(name)) if node.name() == name => {
                 let theirs = local::local_path_of(target).with_file_name(name.to_uppercase());
                 write(&theirs, "theirs");
+            }
+            Some(Trouble::NumberTaken) if node.name() == "readme" => {
+                write(
+                    &local::local_path_of(target).with_file_name("readme (2)"),
+                    "theirs",
+                );
             }
             _ => {}
         }
@@ -1576,23 +1624,24 @@ fn the_second_of_two_selected_case_twins_stays_where_it_is() {
 fn twins_copied_side_by_side_are_listed_in_the_folders_order() {
     // Enough that `Ab.txt` was refused before `aB.txt` is handed out.
     let between: Vec<String> = (0..80).map(|number| format!("Ac{number:02}.txt")).collect();
-    for case in Case::readable(Place::Share) {
+    for (case, below) in Case::readable(Place::Share)
+        .into_iter()
+        .flat_map(|case| [(case, ""), (case, "2026/")])
+    {
         if case.workers == 1 || case.lower_first {
             continue;
         }
         let slow = Some(Trouble::Slow("aB.txt"));
         let ran = case.run_with(slow, CopyOptions::default(), |folder| {
-            fill(
-                folder,
-                &between
-                    .iter()
-                    .map(|name| (name.as_str(), "x"))
-                    .collect::<Vec<_>>(),
-            );
-            fill(
-                folder,
-                &[("AB.txt", "1"), ("Ab.txt", "2"), ("aB.txt", "3"), ("ab.txt", "4")],
-            );
+            let folder = folder.join(below);
+            fs::create_dir_all(&folder).unwrap();
+            for name in between
+                .iter()
+                .map(String::as_str)
+                .chain(["AB.txt", "Ab.txt", "aB.txt", "ab.txt"])
+            {
+                write(&folder.join(name), name);
+            }
         });
 
         let paths: Vec<&str> = ran.numbered().iter().map(|(path, _)| *path).collect();
@@ -1600,7 +1649,7 @@ fn twins_copied_side_by_side_are_listed_in_the_folders_order() {
         assert_eq!(paths.len(), 3, "{case:?}: {:?}", ran.result);
         assert_eq!(
             paths[1..],
-            ["notes/aB.txt", "notes/ab.txt"],
+            [format!("notes/{below}aB.txt"), format!("notes/{below}ab.txt")],
             "{case:?}: {paths:?}"
         );
     }
@@ -1643,4 +1692,404 @@ fn a_lost_connection_lists_only_the_twin_that_arrived() {
             }
         }
     }
+}
+
+/// The user's cancellation is not taken for a destination that does not
+/// answer: no question follows it.
+///
+/// parity: XFER-002, OPS-022
+#[test]
+fn no_question_follows_a_cancellation_while_a_failed_file_is_looked_up() {
+    for (kind, fails) in [("info", Fails::Unreadable), ("children", Fails::MidwayUnsaid)] {
+        for case in Case::readable(Place::Share) {
+            let case = Case {
+                failing: Some("7.txt"),
+                fails,
+                ..case
+            };
+            let ran = case.run_with(Some(Trouble::Cancelled(kind)), CopyOptions::default(), two_files);
+
+            assert!(ran.result.cancelled, "{case:?}: {:?}", ran.result);
+            assert!(ran.asked.is_empty(), "{case:?}: {:?}", ran.asked);
+            assert!(list(&ran.fixture.destination_folder).is_empty(), "{case:?}");
+        }
+    }
+}
+
+/// A twin whose name is not valid UTF-8 cannot get a number. The user is
+/// asked about it, and it is never left out without a word.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_twin_that_cannot_get_a_number_is_told() {
+    let twins = [&b"CAF\xe9"[..], &b"caf\xe9"[..]].map(OsStr::from_bytes);
+    for case in Case::readable(Place::Remote) {
+        let ran = case.run(|folder| {
+            for name in twins {
+                fs::write(folder.join(name), "text").unwrap();
+            }
+        });
+
+        assert!(!ran.asked.is_empty(), "{case:?}: {:?}", ran.result);
+        let errors = &ran.result.errors;
+        assert!(
+            errors.len() == 1 && errors[0].contains("already exists"),
+            "{case:?}: {errors:?}"
+        );
+        assert!(ran.numbered().is_empty(), "{case:?}");
+        let folder = ran.fixture.source_folder.join("notes");
+        let left = twins.iter().filter(|name| folder.join(name).exists()).count();
+        assert!(left >= 1, "{case:?}: the one left out is still there");
+    }
+}
+
+/// A folder's number goes to its end, also after a dot, and a phone, where a
+/// folder is built beside its place, numbers like any other destination.
+///
+/// parity: XFER-002, XFER-021
+#[test]
+fn folder_twins_with_a_dot_and_twins_on_a_phone_get_a_number() {
+    for place in [Place::Share, Place::Phone] {
+        for case in Case::readable(place) {
+            let ran = case.run(|folder| {
+                fill(folder, &[("V1.2/a.txt", "upper"), ("v1.2/a.txt", "lower")]);
+            });
+
+            ran.assert_both_arrived(
+                case,
+                [("V1.2/a.txt", "upper"), ("v1.2/a.txt", "lower")],
+                ["V1.2 (2)/a.txt", "v1.2 (2)/a.txt"],
+            );
+        }
+    }
+}
+
+/// How often names were refused counts for each entry alone: many entries
+/// that only the server takes for one all arrive.
+///
+/// parity: XFER-002
+#[test]
+fn every_entry_may_be_refused_as_often_as_names_are_taken() {
+    for case in Case::readable(Place::Remote) {
+        let ran = case.run_with(Some(Trouble::Accents), CopyOptions::default(), |folder| {
+            write(&folder.join("e.txt"), "e");
+            for letter in ACCENTED {
+                write(&folder.join(format!("{letter}.txt")), "e");
+            }
+        });
+
+        assert!(ran.result.errors.is_empty(), "{case:?}: {:?}", ran.result);
+        assert_eq!(ran.arrived().len(), 10, "{case:?}: {:?}", ran.arrived());
+        assert_eq!(ran.numbered().len(), 9, "{case:?}");
+    }
+}
+
+/// Many twins never list the unfinished folder: which entry has the refused
+/// name is known without it.
+///
+/// parity: XFER-002
+#[test]
+fn twins_do_not_list_the_unfinished_folder() {
+    for case in Case::readable(Place::Share) {
+        let fixture = Fixture::new();
+        let folder = notes(&fixture, |folder| {
+            for number in 0..30 {
+                write(&folder.join(format!("A{number}")), "upper");
+                write(&folder.join(format!("a{number}")), "lower");
+            }
+        });
+        let share = CaseShare::new(&fixture, case.lower_first);
+        let mut engine = fixture
+            .engine(Arc::clone(&share) as Arc<dyn Provider>)
+            .with_copy_workers(case.workers);
+
+        let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+        assert_eq!(result.numbered.len(), 30, "{case:?}: {result:?}");
+        let questions = share.questions.lock().unwrap();
+        let listings = questions.iter().filter(|(kind, _)| *kind == "children").count();
+        assert_eq!(listings, 0, "{case:?}");
+    }
+}
+
+/// Runs `case` over what is in `folders`, each a name in the source folder
+/// and one of the destination folder it is merged into.
+fn merge(
+    case: Case,
+    fixture: &Fixture,
+    engine: &mut TransferEngine,
+    folders: &[(&str, &str)],
+) -> TransferResult {
+    let mut total = TransferResult::default();
+    for (source, into) in folders {
+        let source = fixture.source_folder.join(source);
+        let mut names: Vec<_> = fs::read_dir(&source)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        names.sort();
+        let uris: Vec<String> = names.iter().map(|path| file_uri(path)).collect();
+        let into = file_uri(&fixture.destination_folder.join(into));
+        let policy = ConflictPolicy::Skip;
+        let operation = if case.moves {
+            Operation::Move {
+                destination_folder: &into,
+                policy,
+            }
+        } else {
+            Operation::Copy {
+                destination_folder: &into,
+                policy,
+            }
+        };
+        let part = engine
+            .run_merging(operation, &into, &uris, &fixture.cancel)
+            .unwrap();
+        total.errors.extend(part.errors);
+        total.recovery.extend(part.recovery);
+        total.skipped.extend(part.skipped);
+        total.done.extend(part.done);
+        total.numbered.extend(part.numbered);
+    }
+    total
+}
+
+/// The engine of `case` for [`merge`].
+fn merging_engine(case: Case, fixture: &Fixture) -> TransferEngine {
+    fixture
+        .engine(Arc::new(case.share(fixture)))
+        .with_move_by_copying_question(|_| true)
+        .with_unstorable_question(|_| UnstorableAnswer::ReplaceAll)
+        .with_failure_question(move |_: &FailedItem| case.answer)
+}
+
+/// The numbered entries of `result`, as (path, new name).
+fn numbered_in(result: &TransferResult) -> Vec<(&str, &str)> {
+    let numbered = result.numbered.iter();
+    numbered
+        .map(|entry| (entry.path.as_str(), entry.new_name.as_str()))
+        .collect()
+}
+
+/// The twins of a folder that is merged into an existing one arrive as in a
+/// new folder: the second gets a number that nothing there has, folders with
+/// everything in them. What was there stays, and an item that meets it is
+/// skipped as before, without a number. The folder is also one with so many
+/// items that a share lists it first.
+///
+/// parity: XFER-002, XFER-006, OPS-026
+#[test]
+fn twins_of_a_merged_folder_get_a_number_that_is_free_there() {
+    let twins = [
+        ("README", "1"),
+        ("readme", "2"),
+        ("Docs/a.txt", "3"),
+        ("docs/a.txt", "4"),
+        ("docs/A.txt", "5"),
+    ];
+    for place in [Place::Share, Place::Remote, Place::Stick, Place::Phone] {
+        for case in Case::readable(place) {
+            if case.lower_first || case.workers > 1 {
+                continue;
+            }
+            for more in [0, 40] {
+                let fixture = Fixture::new();
+                fill(&fixture.source_folder.join("notes"), &twins);
+                fill(&fixture.source_folder.join("notes"), &[("Plan.txt", "incoming")]);
+                for number in 0..more {
+                    write(&fixture.source_folder.join(format!("notes/{number}.txt")), "more");
+                }
+                let into = fixture.destination_folder.join("notes");
+                fill(&into, &[("readme (2)", "theirs"), ("plan.txt", "theirs")]);
+                let mut engine = merging_engine(case, &fixture);
+
+                let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
+
+                assert!(result.errors.is_empty(), "{case:?}: {result:?}");
+                let plan = fixture.source_folder.join("notes/Plan.txt");
+                assert_eq!(result.skipped, [file_uri(&plan)], "{case:?}");
+                assert_eq!(
+                    numbered_in(&result),
+                    [
+                        ("docs", "docs (2)"),
+                        ("docs/a.txt", "a (2).txt"),
+                        ("readme", "readme (3)")
+                    ],
+                    "{case:?}"
+                );
+                let expected = [
+                    ("README", "1"),
+                    ("readme (2)", "theirs"),
+                    ("readme (3)", "2"),
+                    ("Docs/a.txt", "3"),
+                    ("docs (2)/A.txt", "5"),
+                    ("docs (2)/a (2).txt", "4"),
+                    ("plan.txt", "theirs"),
+                ];
+                for (path, contents) in expected {
+                    assert_eq!(read(&into.join(path)), contents, "{case:?}: {path}");
+                }
+                assert_eq!(list(&into).len(), 6 + more, "{case:?}: {:?}", list(&into));
+                let left = list(&fixture.source_folder.join("notes"));
+                assert!(!case.moves || left == ["Plan.txt"], "{case:?}: {left:?}");
+                fixture.assert_no_staging();
+            }
+        }
+    }
+}
+
+/// `Docs` and `docs` are both merged into the one folder of that name there:
+/// what the second holds under a name of the first gets a number.
+///
+/// parity: XFER-002, OPS-026
+#[test]
+fn what_two_folder_twins_hold_arrives_in_the_one_folder_there() {
+    for case in Case::readable(Place::Share) {
+        let fixture = Fixture::new();
+        let files = [
+            ("\u{c9}t\u{e9}/a.txt", "1"),
+            ("\u{e9}t\u{e9}/a.txt", "2"),
+            ("\u{e9}t\u{e9}/b.txt", "3"),
+        ];
+        fill(&fixture.source_folder, &files);
+        let into = fixture.destination_folder.join("\u{c9}t\u{e9}");
+        fs::create_dir(&into).unwrap();
+        let mut engine = merging_engine(case, &fixture);
+
+        let folders = [
+            ("\u{c9}t\u{e9}", "\u{c9}t\u{e9}"),
+            ("\u{e9}t\u{e9}", "\u{e9}t\u{e9}"),
+        ];
+        let result = merge(case, &fixture, &mut engine, &folders);
+
+        assert_eq!(
+            numbered_in(&result),
+            [("a.txt", "a (2).txt")],
+            "{case:?}: {result:?}"
+        );
+        assert!(result.skipped.is_empty(), "{case:?}: {result:?}");
+        assert_eq!(list(&into), ["a (2).txt", "a.txt", "b.txt"], "{case:?}");
+        assert_eq!(read(&into.join("a (2).txt")), "2", "{case:?}");
+    }
+}
+
+/// In a merged folder too, a name made storable never takes that of another
+/// entry, a twin that cannot get a number is told, and a copy whose original
+/// is kept is listed.
+///
+/// parity: XFER-002, XFER-028, OPS-047
+#[test]
+fn a_merged_folder_keeps_the_rules_of_a_new_one() {
+    for case in Case::readable(Place::Stick) {
+        if case.lower_first || case.workers > 1 {
+            continue;
+        }
+        let fixture = Fixture::new();
+        let folder = fixture.source_folder.join("notes");
+        fill(
+            &folder,
+            &[("a:b", "1"), ("a_b", "2"), ("Docs/x", "3"), ("docs/x", "4")],
+        );
+        std::os::unix::fs::symlink("x", folder.join("docs/link")).unwrap();
+        for name in [&b"CAF\xe9"[..], &b"caf\xe9"[..]] {
+            fs::write(folder.join(OsStr::from_bytes(name)), "text").unwrap();
+        }
+        let into = fixture.destination_folder.join("notes");
+        fs::create_dir(&into).unwrap();
+        let mut engine = merging_engine(case, &fixture);
+
+        let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
+
+        assert_eq!(
+            numbered_in(&result),
+            [("a:b", "a_b (2)"), ("docs", "docs (2)")],
+            "{case:?}: {result:?}"
+        );
+        assert_eq!(read(&into.join("a_b")), "2", "{case:?}");
+        assert_eq!(read(&into.join("a_b (2)")), "1", "{case:?}");
+        let told: Vec<_> = result
+            .errors
+            .iter()
+            .filter(|error| error.contains("already exists"))
+            .collect();
+        assert_eq!(told.len(), 1, "{case:?}: {result:?}");
+        assert_eq!(
+            result.recovery.len(),
+            usize::from(case.moves),
+            "{case:?}: {result:?}"
+        );
+        assert!(folder.join(OsStr::from_bytes(b"caf\xe9")).exists(), "{case:?}");
+    }
+}
+
+/// When something else takes a twin's number at the last moment, the user is
+/// told, as about any name taken meanwhile that was not listed as free: the
+/// twin is not skipped without a word, its original stays and nothing is
+/// overwritten. The share lists the folder first, as many items go there.
+///
+/// parity: XFER-002, XFER-006
+#[test]
+fn a_number_taken_meanwhile_is_told() {
+    for case in Case::readable(Place::Share) {
+        if case.lower_first || case.workers > 1 {
+            continue;
+        }
+        let fixture = Fixture::new();
+        let folder = fixture.source_folder.join("notes");
+        fill(&folder, &[("README", "1"), ("readme", "2")]);
+        for number in 0..40 {
+            write(&folder.join(format!("{number}.txt")), "more");
+        }
+        let into = fixture.destination_folder.join("notes");
+        fs::create_dir(&into).unwrap();
+        let share = Arc::new(CaseShare {
+            trouble: Some(Trouble::NumberTaken),
+            ..case.share(&fixture)
+        });
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&told);
+        let mut engine = fixture
+            .engine(share)
+            .with_move_by_copying_question(|_| true)
+            .with_failure_question(move |item: &FailedItem| {
+                log.lock().unwrap().push(item.name.clone());
+                FailureAnswer::Skip
+            });
+
+        let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
+
+        assert_eq!(*told.lock().unwrap(), ["readme"], "{case:?}: {result:?}");
+        assert_eq!(result.errors.len(), 1, "{case:?}: {result:?}");
+        assert!(result.skipped.is_empty(), "{case:?}: {result:?}");
+        assert!(numbered_in(&result).is_empty(), "{case:?}: {result:?}");
+        assert_eq!(read(&into.join("README")), "1", "{case:?}");
+        assert_eq!(read(&into.join("readme (2)")), "theirs", "{case:?}");
+        assert_eq!(read(&folder.join("readme")), "2", "{case:?}");
+        fixture.assert_no_staging();
+    }
+}
+
+/// Where names differ by case, only a name that is really taken gets a
+/// number, also after a name that differs from it in case needed one.
+///
+/// parity: XFER-002, OPS-026
+#[test]
+fn a_free_name_is_kept_beside_a_numbered_one() {
+    let case = Case::readable(Place::Share)[0];
+    let fixture = Fixture::new();
+    let files = [
+        ("Spring/A.txt", "1"),
+        ("Summer/A.txt", "2"),
+        ("Summer/a.txt", "3"),
+    ];
+    fill(&fixture.source_folder, &files);
+    let into = fixture.destination_folder.join("Photos");
+    fs::create_dir(&into).unwrap();
+    let mut engine = fixture.engine(local::local());
+
+    let folders = [("Spring", "Photos"), ("Summer", "Photos")];
+    let result = merge(case, &fixture, &mut engine, &folders);
+
+    assert_eq!(numbered_in(&result), [("A.txt", "A (2).txt")], "{result:?}");
+    assert_eq!(list(&into), ["A (2).txt", "A.txt", "a.txt"]);
 }

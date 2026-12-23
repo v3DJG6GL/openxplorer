@@ -112,6 +112,14 @@ pub trait Provider: Send + Sync + 'static {
         }
     }
 
+    /// [`Node::is_directory`].
+    fn is_directory(&self, node: &LocalNode) -> bool {
+        match self.base() {
+            Some(base) => base.is_directory(node),
+            None => node.local_path().is_dir(),
+        }
+    }
+
     /// [`Node::inspect_and_copy`]: not offered by default, so the engine
     /// asks what a file is and has [`Self::copy_file`] copy it.
     fn inspect_and_copy(
