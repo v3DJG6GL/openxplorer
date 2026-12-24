@@ -26,6 +26,7 @@
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
+//! | `shares` | Many items going to a share whose folder is listed once |
 //! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
 
 mod transfer_support;
@@ -70,6 +71,8 @@ mod parallel;
 mod replace;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
+#[path = "transfer_cases/shares.rs"]
+mod shares;
 #[path = "transfer_cases/skipped_moves.rs"]
 mod skipped_moves;
 #[path = "transfer_cases/snapshots.rs"]

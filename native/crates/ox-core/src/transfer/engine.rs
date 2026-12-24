@@ -1121,10 +1121,14 @@ impl TransferEngine {
         let destination = destination.as_ref();
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
         match outcome {
-            // Taken since the folder was listed: skipped, as when it is
-            // found taken right before. Nothing was overwritten.
+            // Taken since the folder was listed: the same as when it is
+            // found taken right before (`Placement::destination_for`).
+            // Nothing was overwritten.
             Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
-                Ok(ItemOutcome::Skipped)
+                match placement.policy {
+                    ConflictPolicy::Refuse => Err(TransferError::failed(name_taken(destination).to_string())),
+                    _ => Ok(ItemOutcome::Skipped),
+                }
             }
             outcome => outcome,
         }
