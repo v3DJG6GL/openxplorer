@@ -62,12 +62,12 @@ use super::run_transfer::{
 };
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{kept_both_name, ItemKind};
+use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{SourceChange, Unreadable};
+use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
 /// The most numbers tried for a kept-both name.
 pub(super) const MAX_KEPT_NUMBER: u32 = 10_000;
@@ -231,17 +231,24 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
         SourceChange::Kept
     };
     let destination = GioNode::new(&scan.destination_folder);
-    for uri in &scan.selection {
-        let source = GioNode::new(uri);
+    let merged_folders = folder_keys(&scan.merged_folders);
+    let sources: Vec<GioNode> = scan.selection.iter().map(|uri| GioNode::new(uri)).collect();
+    let listed = if context.protection.is_restricted() {
+        ListedFiles::of(sources.iter().map(|source| source as &dyn Node), &context.cancel)
+    } else {
+        ListedFiles::default()
+    };
+    for (uri, source) in scan.selection.iter().zip(&sources) {
         let target = destination.child(&source.name());
-        let merged = scan.merged_folders.iter().any(|folder| folder == uri);
+        let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
         let unreadable = if merged {
             Unreadable::Fails
         } else {
             Unreadable::NotWalked
         };
         context.protection.check_selected_tree(
-            &source,
+            source,
+            listed.kind(source),
             target.as_ref(),
             &context.cancel,
             source_change,
@@ -445,7 +452,10 @@ impl<'a> Run<'a> {
             .iter()
             .filter(|(_, _, answer)| *answer == Resolution::Skip)
         {
-            self.total.result.skipped.push(conflict.incoming_uri.clone());
+            self.total
+                .result
+                .skipped
+                .push(canonical_item(&conflict.incoming_uri));
             self.before = self.before.saturating_add(1);
             lock(&self.job).skip(&item.uri);
         }
@@ -559,12 +569,13 @@ impl<'a> Run<'a> {
         let context = self.context;
         let skip = request(ConflictPolicy::Skip);
         let engine = &mut self.engine;
+        let expected = canonical_item(&item.uri);
         let (part, kept) = replace_through_recycle_bin(
             &existing,
             &path,
             context,
             || run_on_engine(engine, &skip, context),
-            |part| part.result.done.contains(&item.uri),
+            |part| part.result.done.contains(&expected),
         )?;
         if kept {
             self.kept.push(path);
@@ -589,23 +600,40 @@ impl<'a> Run<'a> {
     /// each selected item that arrived, and each merged folder.
     fn finish(mut self) -> TransferOutcome {
         let destination = GioNode::new(&self.scan.destination_folder);
+        // The engine records the validated source URI. Borrow those
+        // strings and keep the first destination for a repeated source.
+        let mut landed = HashMap::with_capacity(self.landed.len());
+        for item in &self.landed {
+            landed.entry(item.source.as_str()).or_insert(&item.destination);
+        }
+        let merged = folder_keys(&self.scan.merged_folders);
+        let mut removed = folder_keys(&self.removed_folders);
+        if !removed.is_empty() {
+            for uri in &self.total.result.done {
+                removed.remove(uri);
+            }
+        }
         let mut created = Vec::new();
         for uri in &self.scan.selection {
-            if let Some(landed) = self.landed.iter().find(|landed| &landed.source == uri) {
-                created.push(landed.destination.clone());
-            } else if self.scan.merged_folders.contains(uri) {
+            // Most selections are already canonical. Only parse misses,
+            // including merged folders and raw GIO addresses.
+            if let Some(&target) = landed.get(uri.as_str()) {
+                created.push(target.clone());
+                continue;
+            }
+            let key = canonical_item(uri);
+            if let Some(&target) = landed.get(key.as_str()) {
+                created.push(target.clone());
+            } else if merged.contains(&key) {
                 created.push(destination.child(&GioNode::new(uri).name()).uri());
+            }
+            // A cut paste must also consume each emptied top-level folder.
+            if removed.remove(&key) {
+                self.total.result.done.push(key);
             }
         }
         self.total.created = created;
-        // A selected folder that a move merged and then removed has moved
-        // whole, so a cut paste takes it off the clipboard.
-        for uri in &self.scan.selection {
-            let removed = self.removed_folders.contains(&GioNode::new(uri).uri());
-            if removed && !self.total.result.done.contains(uri) {
-                self.total.result.done.push(uri.clone());
-            }
-        }
+        drop(landed);
         self.total.undo = self.undo_record();
         self.total
     }
@@ -855,6 +883,17 @@ impl JobProgress {
                 .saturating_add(in_step.min(self.step_planned.files)),
         )
     }
+}
+
+/// Match the URI spelling the engine records, including when a caller
+/// supplied an address straight from GIO.
+fn canonical_item(uri: &str) -> String {
+    require_item_uri(uri).unwrap_or_else(|_| uri.to_owned())
+}
+
+/// Index folder membership once per pass over the selection.
+fn folder_keys(folders: &[String]) -> HashSet<String> {
+    folders.iter().map(|uri| canonical_item(uri)).collect()
 }
 
 /// The progress of the whole transfer, whichever thread holds it.
