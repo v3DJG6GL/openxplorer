@@ -448,7 +448,7 @@ fn kill_at(killed_at: KilledAt, journals: &Path) {
     }
     if killed_at != KilledAt::Move {
         let lines = record.lines().map(|line| line.rsplit_once(' ').unwrap().0);
-        record = lines.map(|line| format!("{line} -\n")).collect();
+        record = lines.fold(String::new(), |lines, line| lines + line + " -\n");
     }
     fs::write(path, record).unwrap();
 }
