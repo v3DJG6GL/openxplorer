@@ -8224,7 +8224,7 @@ sources = ["v2.0.0:desktop/winspace.py:538", "v2.0.0:desktop/winspace.py:538-548
 python_tests = []
 bridge = ["cancel"]
 native = "done"
-native_note = "The WebKit crash case does not exist natively (no separate interface process); the native equivalent is recovery after the app itself stops mid-copy. native/crates/ox-core/src/ops/unfinished.rs: while a copy or move into a folder runs (native/crates/ox-app/src/window/file_ops/running.rs run_request, transfer.rs run_plan), a mark in ~/.cache/winspace/unfinished-operations names its destination; the run holds a lock on it and removes it when it ends. On the next interactive start (native/crates/ox-app/src/application.rs), marks nobody holds a lock on, which works inside the Flatpak's process namespace and after a reboot, are read, their folders are searched for .winspace-transfer-*.part staging and .winspace-replaced-*.backup items, and the first window shows 'File operations did not finish' listing them and asking the user to inspect them before removing them. Nothing is deleted. Test: native/crates/ox-core/src/ops/unfinished.rs (a_run_that_never_finished_reports_its_staging_and_a_finished_one_nothing)."
+native_note = "The WebKit crash case does not exist natively (no separate interface process); the native equivalent is recovery after the app itself stops mid-copy. native/crates/ox-core/src/ops/unfinished.rs: while a copy or move into a folder runs (native/crates/ox-app/src/window/file_ops/running.rs run_request, transfer.rs run_plan), a mark in ~/.cache/winspace/unfinished-operations names its destination; the run holds a lock on it and removes it when it ends. On the next interactive start (native/crates/ox-app/src/application.rs), marks nobody holds a lock on, which works inside the Flatpak's process namespace and after a reboot, are read, their folders are searched for .winspace-transfer-*.part staging and .winspace-replaced-*.backup items, a backup that a Replace left in a merged folder is taken from the transfer's journal and named with the name it had, and the first window shows 'File operations did not finish' listing them and asking the user to inspect them before removing them. Nothing is deleted. Test: native/crates/ox-core/src/ops/unfinished.rs (a_run_that_never_finished_reports_its_staging_and_a_finished_one_nothing, a_file_renamed_aside_in_a_merged_folder_is_reported_with_its_name)."
 
 [[feature]]
 id = "OPS-039"
@@ -8718,7 +8718,7 @@ native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (Repl
 id = "XFER-010"
 area = "XFER"
 title = "Replace falls back to a reversible backup rename"
-behaviour = "When a backend cannot overwrite directly (NOT_SUPPORTED, WOULD_RECURSE or EXISTS, and always on MTP), the old file is renamed to '.winspace-replaced-<hex>.backup', the new file is moved in and the backup is deleted. On failure the original is restored. Unrecoverable cases say where the original is ('Replacement failed and the original remains at <uri>. Restore it manually before retrying.'; 'Replacement completed, but the prior file remains at <uri>…'). The move-aside and install steps ignore cancellation."
+behaviour = "When a backend cannot overwrite directly (NOT_SUPPORTED, WOULD_RECURSE or EXISTS, and always on MTP, SMB and SFTP, where GVfs deletes the old file first), the old file is renamed to '.winspace-replaced-<hex>.backup', the new file is moved in and the backup is deleted. An item from another disk, which has to be copied, never gets that far. On failure the original is restored. At every moment the old or the new file is there under a name that is told: where a server deleted the old file and the new one is not in its place, the new one is moved in, or kept and named ('Replacing <uri> was interrupted. If the file is missing there, look for it at <uri> before trying again.'). A share that renames a read-only file but does not delete it gets it back under its name, and the item fails as refused. Unrecoverable cases say where the original is ('Replacement failed and the original remains at <uri>. Restore it manually before retrying.'; 'Replacement completed, but the prior file remains at <uri>…'). The move-aside and install steps ignore cancellation."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -8739,7 +8739,7 @@ python_tests = [
 ]
 bridge = ["operate"]
 native = "done"
-native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (replace_via_backup: .winspace-replaced-<hex>.backup, uncancellable move-aside and install, verified rollback). The unrecoverable cases name the backup location; the wording says the restoration could not be verified rather than \"the original remains\". Tests: native/crates/ox-core/tests/transfer_cases/failures.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/mtp_adapter.rs."
+native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (replace_via_backup: .winspace-replaced-<hex>.backup, uncancellable move-aside and install, verified rollback; settle_overwrite: what an overwriting move that failed left behind). The journal of the run names the file renamed aside last (native/crates/ox-core/src/transfer/journal.rs moved_aside), so a crash cannot hide it. The unrecoverable cases name the backup location; the wording says the restoration could not be verified rather than \"the original remains\". Tests: native/crates/ox-core/tests/transfer_cases/failures.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/replace_cut.rs (the connection cut and the app killed at every changing call), native/crates/ox-core/tests/transfer_cases/mtp_adapter.rs."
 
 [[feature]]
 id = "XFER-011"
@@ -9136,8 +9136,8 @@ native_note = "Implemented in native/crates/ox-core/src/transfer/relisting.rs an
 [[feature]]
 id = "XFER-026"
 area = "XFER"
-title = "Replace on phones never uses the device overwrite"
-behaviour = "GVfs MTP deletes the existing file before MoveObject and cannot restore it on failure, so replace on mtp:// always uses reversible backup renames. Folder merges and destination-only children behave as on local disks."
+title = "Replace on phones, shares and SFTP never uses the backend's overwrite"
+behaviour = "GVfs MTP deletes the existing file before MoveObject and cannot restore it on failure, so replace on mtp:// always uses reversible backup renames. So does replace on smb:// and sftp://, where the old file is deleted before the new one is renamed too. FTP, WebDAV and NFS are asked for one rename over the old file. Folder merges and destination-only children behave as on local disks."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -9149,7 +9149,7 @@ python_tests = [
 ]
 bridge = ["operate"]
 native = "done"
-native_note = "Implemented in native/crates/ox-core/src/gio_node/move_item.rs (Replace on mtp:// returns ReplaceUnsupported before any device call, so the engine uses reversible renames). Tests: native/crates/ox-core/tests/transfer_cases/mtp_adapter.rs (replace_on_a_device_is_never_attempted_in_one_step), native/crates/ox-core/tests/transfer_cases/device_replace.rs (device_replace_uses_reversible_same_folder_renames, device_replace_merges_folders_and_keeps_destination_only_items)."
+native_note = "Implemented in native/crates/ox-core/src/gio_node/move_item.rs (Replace on mtp://, smb:// and sftp:// returns ReplaceUnsupported before any call, so the engine uses reversible renames). Tests: native/crates/ox-core/tests/gio_node_cases/device_capabilities.rs (replace_is_refused_without_a_request_where_the_old_item_would_go_first), native/crates/ox-core/tests/transfer_cases/replace_cut.rs, native/crates/ox-core/tests/transfer_cases/mtp_adapter.rs (replace_on_a_device_is_never_attempted_in_one_step), native/crates/ox-core/tests/transfer_cases/device_replace.rs (device_replace_uses_reversible_same_folder_renames, device_replace_merges_folders_and_keeps_destination_only_items)."
 
 [[feature]]
 id = "XFER-027"

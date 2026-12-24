@@ -45,6 +45,22 @@ pub fn local_path_of(node: &dyn Node) -> PathBuf {
     node.path().unwrap_or_else(|| path_from_uri(&node.uri()))
 }
 
+/// `path` as a share at `root` that ignores case finds it: every name below
+/// `root` spelled as the item there is.
+pub fn ignoring_case(root: &Path, path: &Path) -> PathBuf {
+    let Ok(below) = path.strip_prefix(root) else {
+        return path.to_path_buf();
+    };
+    let mut stored = root.to_path_buf();
+    for name in below {
+        let wanted = name.to_string_lossy().to_lowercase();
+        let mut listed = fs::read_dir(&stored).into_iter().flatten().flatten();
+        let found = listed.find(|entry| entry.file_name().to_string_lossy().to_lowercase() == wanted);
+        stored.push(found.map_or_else(|| name.to_owned(), |entry| entry.file_name()));
+    }
+    stored
+}
+
 /// Stops before the next step when the user cancelled; without a
 /// cancellation there is nothing to check.
 fn check_cancelled(cancel: Option<&Cancellation>) -> Result<(), TransferError> {

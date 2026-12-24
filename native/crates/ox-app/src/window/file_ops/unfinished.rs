@@ -79,6 +79,10 @@ impl BrowserWindow {
             .await
             .unwrap_or_default();
         let mut offered = Vec::new();
+        let moved_aside: Vec<_> = transfers
+            .iter()
+            .filter_map(|transfer| transfer.moved_aside().cloned())
+            .collect();
         for transfer in transfers {
             let remaining = items_to_resume(transfer.mode(), transfer.remaining())
                 .await
@@ -97,7 +101,7 @@ impl BrowserWindow {
             .filter_map(|unfinished| unfinished.transfer.staging().map(str::to_owned))
             .collect();
         let leftovers = UnfinishedMarks::in_cache_directory()
-            .collect_leftovers_besides(journalled)
+            .collect_leftovers_besides(journalled, moved_aside.clone())
             .await
             .unwrap_or_default();
         for unfinished in offered {
@@ -107,7 +111,7 @@ impl BrowserWindow {
             dialog::show_message(
                 self,
                 ox_core::i18n::gettext_static(UNFINISHED_TITLE),
-                &leftovers_message(&leftovers),
+                &leftovers_message(&leftovers, &moved_aside),
             )
             .await;
         }

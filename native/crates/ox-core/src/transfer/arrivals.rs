@@ -22,8 +22,9 @@
 //!
 //! The transfer journal keeps the same record (OPS-038), one [`line`] for
 //! each arrival, so a run resumed after a crash recognises what arrived
-//! before it. A line names nothing: it holds digests of the addresses,
-//! which are enough for that.
+//! before it. Such a line names nothing: it holds digests of the addresses,
+//! which are enough for that. Only the line about an old file that Replace
+//! renames aside has its addresses, to find it again (XFER-010).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -144,6 +145,14 @@ impl Arrivals {
             source: Some(Address::Known(source)),
         };
         self.insert(folded, identity, arrival);
+    }
+
+    /// Records for a resumed run that the file at `place` is called `backup`
+    /// from now on, until its replacement is there (XFER-010).
+    pub(crate) fn moves_aside(&self, place: &dyn Node, backup: &dyn Node) {
+        if let Some(journal) = &self.journal {
+            journal.moves_aside(&place.uri(), &backup.uri());
+        }
     }
 
     /// Adds `arrival`, by the digest of its folded address and by who it is.

@@ -20,8 +20,10 @@
 //! - XFER-024: on MTP, a move within one folder is a rename
 //!   (`set_display_name`, MTP `SetObjectPropValue`), and a move to another
 //!   folder keeps the item's name (MTP `MoveObject`).
-//! - XFER-026: on MTP, Replace is never done in one step, because `GVfs`
-//!   deletes the existing item before it moves and cannot restore it.
+//! - XFER-026: on MTP, SMB and SFTP, Replace is never done in one
+//!   step, because `GVfs` (for SMB `libsmbclient`) deletes the existing item
+//!   before it moves and cannot restore it. FTP, `WebDAV` and NFS ask the
+//!   server for one rename over it.
 
 use gio::prelude::*;
 use rustix::fs::{renameat_with, RenameFlags, CWD};
@@ -38,6 +40,10 @@ pub(super) enum Overwrite {
     /// The user explicitly chose Replace for this item.
     Replace,
 }
+
+/// The places besides phones where an overwriting move deletes the existing
+/// item first (XFER-026).
+const DELETES_BEFORE_MOVE: [&str; 2] = ["smb", "sftp"];
 
 /// XFER-011 and XFER-017: `MOVE_FLAGS` in `v2.0.0:desktop/gio_backend.py`. A move
 /// never follows a link and never degrades to copy-then-delete.
@@ -69,14 +75,17 @@ impl GioNode {
                 return Ok(());
             }
         }
-        if !self.is_mtp() {
-            return self.move_with_gio(&target_file, cancel, overwrite);
-        }
         // XFER-026: the engine replaces through reversible renames instead.
-        if overwrite == Overwrite::Replace {
+        let deletes_first = DELETES_BEFORE_MOVE
+            .iter()
+            .any(|scheme| target_file.has_uri_scheme(scheme));
+        if overwrite == Overwrite::Replace && (self.is_mtp() || deletes_first) {
             return Err(TransferError::ReplaceUnsupported(crate::i18n::gettext(
                 "This device cannot replace an item in one step.",
             )));
+        }
+        if !self.is_mtp() {
+            return self.move_with_gio(&target_file, cancel, overwrite);
         }
         self.move_on_device(target, &target_file, cancel)
     }

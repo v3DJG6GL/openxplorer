@@ -41,7 +41,7 @@ use std::ffi::{OsStr, OsString};
 
 use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{publish_staged, verify_installation, Replacement};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -280,9 +280,19 @@ impl StagedCopy<'_> {
             ))
         })?;
         let published = self.identities_to_publish(stage);
-        let replaced = self
-            .publish(stage, &mut modes, published.first().copied())
-            .map_err(|error| explain_publish_error(error, layout))?;
+        let mut keeps_stage = false;
+        let identity = published.first().copied();
+        let replaced = match self.publish(stage, &mut modes, identity, &mut keeps_stage) {
+            Ok(replaced) => replaced,
+            Err(error) => {
+                if keeps_stage {
+                    // It may hold the only file of its name there: the error
+                    // says where it is, and nothing removes it.
+                    staging.stage = None;
+                }
+                return Err(explain_publish_error(error, layout));
+            }
+        };
         staging.published = published;
         if staging.place == StagingPlace::Device {
             // XFER-021: a device's success report is not proof.
@@ -537,23 +547,26 @@ impl StagedCopy<'_> {
     /// no-overwrite race guard (XFER-007).
     ///
     /// Returns whether Replace overwrote or merged into an item that was
-    /// there ([`commit_replace`]). `identity` is who the staged item is.
+    /// there ([`Replacement::commit`]). `identity` is who the staged item is.
+    /// `keeps_stage` is set when a failed Replace needs the staging kept.
     fn publish(
         &mut self,
         stage: &Stage,
         modes: &mut DirectoryModes,
         identity: Option<ItemIdentity>,
+        keeps_stage: &mut bool,
     ) -> Result<bool, TransferError> {
         if self.policy == ConflictPolicy::Replace {
-            commit_replace(
-                stage.item(),
-                self.destination,
-                self.cancel,
-                self.guard,
-                Some(modes),
-                self.merge_check,
-                self.arrivals,
-            )
+            let mut replacement = Replacement {
+                cancel: self.cancel,
+                guard: self.guard,
+                merge_check: self.merge_check,
+                arrivals: &mut *self.arrivals,
+                keeps_source: false,
+            };
+            let replaced = replacement.commit(stage.item(), self.destination, Some(modes));
+            *keeps_stage = replacement.keeps_source;
+            replaced
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel)?;
             self.arrivals.add(self.destination, identity);

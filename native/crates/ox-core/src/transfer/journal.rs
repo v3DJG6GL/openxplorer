@@ -52,6 +52,10 @@
 //! that, so a resumed run moves every file it replaces to the Recycle Bin
 //! where it can.
 //!
+//! Before Replace renames an old file aside (XFER-010), a line there names
+//! both its addresses, so that it is found after a crash in whatever folder
+//! it is ([`UnfinishedTransfer::moved_aside`]).
+//!
 //! "Discard staging" removes only the staging folder the journal names,
 //! inside its destination, under the engine's own staging name, and,
 //! locally, only while it is still the folder the engine created. It is
@@ -71,7 +75,7 @@ use serde::{Deserialize, Serialize};
 use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::names::is_own_staging_name;
+use super::names::{is_own_backup_name, is_own_staging_name};
 use super::node::{ItemIdentity, Node, NodeInfo, NodeKind};
 use super::request::MAX_ITEMS;
 use super::staging::{discard_stage, StagingPlace};
@@ -120,6 +124,10 @@ const JSON_SUFFIX: &str = ".json";
 
 /// The suffix of the file beside it that says what arrived.
 const ARRIVED_SUFFIX: &str = ".arrived";
+
+/// Starts a line of that file that says where the old file of a Replace is:
+/// its address under the backup name, then the one it had.
+const MOVED_ASIDE: &str = "= ";
 
 /// The suffix of a journal's lock file.
 const LOCK_SUFFIX: &str = ".lock";
@@ -549,6 +557,7 @@ impl JournalFolder {
             let record = has_json.then(|| read_record(&paths.json())).flatten();
             match record {
                 Some(record) => unfinished.push(UnfinishedTransfer {
+                    moved_aside: last_moved_aside(&paths.arrived()),
                     paths,
                     lock,
                     record,
@@ -572,6 +581,20 @@ fn read_record(path: &Path) -> Option<Record> {
     let text = read_limited_text(file, path, MAX_JOURNAL_BYTES).ok()?;
     let record: Record = serde_json::from_str(&text).ok()?;
     record.is_valid().then_some(record)
+}
+
+/// The last file the record at `path` says was renamed aside.
+fn last_moved_aside(path: &Path) -> Option<MovedAside> {
+    let file = private_file(path, PrivateFileOptions::default()).ok()?;
+    let text = read_limited_text(file, path, MAX_JOURNAL_BYTES).ok()?;
+    let mut lines = text.lines().rev();
+    let line = lines.find_map(|line| line.strip_prefix(MOVED_ASIDE))?;
+    let (backup, original) = line.split_once(' ')?;
+    let name = gio::File::for_uri(backup).basename()?;
+    is_own_backup_name(name.to_str()?).then(|| MovedAside {
+        backup: backup.to_owned(),
+        original: original.to_owned(),
+    })
 }
 
 /// What arrived so far, as a journal keeps it.
@@ -916,6 +939,12 @@ impl TransferJournal {
         }
     }
 
+    /// The file at `place` is called `backup` from now on. Written as
+    /// [`Self::arrived`] writes its lines.
+    pub(crate) fn moves_aside(&self, place: &str, backup: &str) {
+        self.arrived(|_| format!("{MOVED_ASIDE}{backup} {place}\n"));
+    }
+
     /// Removes the journal: the run finished.
     fn remove(&self) {
         let mut state = self.lock();
@@ -1167,6 +1196,15 @@ fn discard_owned_staging(uri: &str, identity: Option<ItemIdentity>) -> Result<()
     discard_stage(&staging, identity, place, &std::thread::sleep)
 }
 
+/// The old file of a Replace that was renamed aside (XFER-010).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedAside {
+    /// The URI it has under its backup name.
+    pub backup: String,
+    /// The URI it had.
+    pub original: String,
+}
+
 /// A journal of a run that never finished, claimed by its lock until it
 /// is dropped, which keeps it for later.
 #[derive(Debug)]
@@ -1174,6 +1212,7 @@ pub struct UnfinishedTransfer {
     paths: Paths,
     lock: File,
     record: Record,
+    moved_aside: Option<MovedAside>,
     /// The least time between two saves when it is resumed.
     interval: Duration,
 }
@@ -1213,6 +1252,12 @@ impl UnfinishedTransfer {
             .filter(|(_, settled)| !settled)
             .map(|(item, _)| item.clone())
             .collect()
+    }
+
+    /// The file the run renamed aside last: the only one whose Replace it
+    /// may not have finished. It is gone if it did.
+    pub fn moved_aside(&self) -> Option<&MovedAside> {
+        self.moved_aside.as_ref()
     }
 
     /// The bytes written before the run stopped.
@@ -1524,6 +1569,47 @@ mod tests {
         let mut left = JournalFolder::new(temp.join("journal")).collect();
         let run = left.remove(0).resume(&[]);
         assert!(knows(&run, temp, "other", "a.txt") && knows(&run, temp, "other", "c.txt"));
+    }
+
+    /// The record says where the file is that was renamed aside last, also
+    /// after a resumed run that replaced none, and still what arrived.
+    ///
+    /// parity: OPS-038, XFER-010
+    #[test]
+    fn the_file_renamed_aside_last_is_found() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        let folder = JournalFolder::new(temp.join("journal"));
+        let backup = |digit: &str| format!("smb://nas/data/.winspace-replaced-{}.backup", digit.repeat(32));
+        let items = [uri(&temp.join("from/a.txt"))];
+        let transfer = crashed(&folder, TransferMode::Move, &uri(temp), &items, |journal| {
+            let mut arrivals = journal.arrivals();
+            for (name, digit) in [("a.txt", "a"), ("b%20c.txt", "b")] {
+                let place = GioNode::new(&format!("smb://nas/data/{name}"));
+                arrivals.moves_aside(&place, &GioNode::new(&backup(digit)));
+            }
+            arrivals.add(&GioNode::new(&uri(&temp.join("c.txt"))), None);
+        });
+        let expected = Some(MovedAside {
+            backup: backup("b"),
+            original: "smb://nas/data/b%20c.txt".into(),
+        });
+        assert_eq!(transfer.moved_aside(), expected.as_ref());
+
+        let run = transfer.resume(&[]);
+        assert!(knows(&run, temp, "other", "c.txt"));
+        drop(run);
+        let transfer = folder.collect().remove(0);
+        assert_eq!(transfer.moved_aside(), expected.as_ref());
+
+        // Only a name of the engine's counts.
+        fs::write(
+            transfer.paths.arrived(),
+            "= smb://nas/data/plan.txt smb://nas/data/a.txt\n",
+        )
+        .expect("a planted line");
+        drop(transfer);
+        assert_eq!(folder.collect().remove(0).moved_aside(), None);
     }
 
     /// Damaged lines are left out, and only the beginning of a file larger

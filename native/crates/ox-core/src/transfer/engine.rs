@@ -14,7 +14,7 @@ use std::time::Duration;
 use super::arrivals::Arrivals;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
-use super::commit::commit_replace;
+use super::commit::Replacement;
 use super::conflicts::Placement;
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
@@ -1231,15 +1231,14 @@ impl TransferEngine {
     ) -> Result<bool, TransferError> {
         let source = selected.node.as_ref();
         if placement.policy == ConflictPolicy::Replace {
-            return commit_replace(
-                source,
-                destination,
+            let mut replacement = Replacement {
                 cancel,
-                self.write_guard.as_deref(),
-                None,
-                merge_check(self.elevated_merge_check.as_deref(), placement),
-                &mut self.arrivals,
-            );
+                guard: self.write_guard.as_deref(),
+                merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+                arrivals: &mut self.arrivals,
+                keeps_source: false,
+            };
+            return replacement.commit(source, destination, None);
         }
         // Recorded first: a server can move the item although its answer
         // never comes, or the app is killed meanwhile.

@@ -119,8 +119,8 @@ pub(crate) use guard::{
 };
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
 pub use journal::{
-    JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,
-    MAX_ENTRIES, RESUMABLE_SIZE, SAVE_INTERVAL, TAIL_BLOCK,
+    JournalFolder, JournalRun, MovedAside, ResumePoint, TransferJournal, UnfinishedTransfer,
+    CHECKPOINT_BYTES, MAX_ENTRIES, RESUMABLE_SIZE, SAVE_INTERVAL, TAIL_BLOCK,
 };
 pub(crate) use limits::{mounted_kind, payload_refusal, written_totals, TreeTotals};
 pub use limits::{storable_name, stores_symbolic_links, FilesystemInfo, FAT_MAX_FILE_SIZE};

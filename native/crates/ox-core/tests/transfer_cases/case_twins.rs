@@ -85,20 +85,10 @@ impl CaseShare {
     /// `node`'s item as the share finds it: under the name it was created
     /// with, whatever the case it is asked for in.
     fn stored(&self, node: &LocalNode) -> LocalNode {
-        let Ok(below) = node.local_path().strip_prefix(&self.root) else {
-            return node.clone();
-        };
         if self.names == Names::ListedWithCase {
             return node.clone();
         }
-        let mut path = self.root.clone();
-        for name in below {
-            let wanted = name.to_string_lossy().to_lowercase();
-            let mut listed = fs::read_dir(&path).into_iter().flatten().flatten();
-            let found = listed.find(|entry| entry.file_name().to_string_lossy().to_lowercase() == wanted);
-            path.push(found.map_or_else(|| name.to_owned(), |entry| entry.file_name()));
-        }
-        node.at(path)
+        node.at(local::ignoring_case(&self.root, node.local_path()))
     }
 
     /// [`Self::stored`] of a node of this share behind the trait.

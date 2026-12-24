@@ -53,6 +53,28 @@ fn only_a_copy_within_one_mtp_device_keeps_the_source_name() {
     assert!(!from_a_local_file);
 }
 
+/// `GVfs` deletes the existing item of a share or server first, so it is not
+/// asked to replace one, from wherever the new item comes. Others replace in
+/// one step: they are asked, and nothing is connected here.
+///
+/// parity: XFER-010, XFER-026
+#[test]
+fn replace_is_refused_without_a_request_where_the_old_item_would_go_first() {
+    for (folder, deletes_first) in [
+        ("smb://nas.example/data", true),
+        ("sftp://nas.example/data", true),
+        ("ftp://nas.example/data", false),
+        ("dav://nas.example/data", false),
+    ] {
+        let target = GioNode::new(&format!("{folder}/plan.txt"));
+        for source in [format!("{folder}/copy"), "file:///fictional/plan.txt".to_owned()] {
+            let replaced = GioNode::new(&source).replace_native(&target, None);
+            let is_refused = matches!(replaced, Err(TransferError::ReplaceUnsupported(_)));
+            assert_eq!(is_refused, deletes_first, "{source} to {folder}: {replaced:?}");
+        }
+    }
+}
+
 /// A device cannot move an item to another folder under a new name in one
 /// step, and it has no safe overwrite (XFER-026): both are refused before
 /// the device is contacted.

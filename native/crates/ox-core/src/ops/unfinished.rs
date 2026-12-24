@@ -28,10 +28,11 @@ use gio::prelude::*;
 
 use super::context::on_worker;
 use super::error::OpsError;
+use crate::gio_node::GioNode;
 use crate::random::random_hex;
 use crate::transfer::{
-    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
-    UnfinishedTransfer,
+    is_own_backup_name, is_own_staging_name, JournalFolder, MovedAside, Node as _, ResumePoint,
+    TransferError, TransferMode, UnfinishedTransfer,
 };
 
 /// The random bytes that keep two marks apart.
@@ -106,20 +107,32 @@ impl UnfinishedMarks {
     }
 
     /// [`Self::collect_leftovers`] without the staging items in
-    /// `journalled`, which the question about an unfinished copy covers.
+    /// `journalled`, which the question about an unfinished copy covers, and
+    /// with those of `moved_aside` that are still there: a merge leaves them
+    /// in a folder no mark names.
     ///
     /// # Errors
     ///
     /// As [`Self::collect_leftovers`].
-    pub async fn collect_leftovers_besides(&self, journalled: Vec<String>) -> Result<Vec<String>, OpsError> {
+    pub async fn collect_leftovers_besides(
+        &self,
+        journalled: Vec<String>,
+        moved_aside: Vec<MovedAside>,
+    ) -> Result<Vec<String>, OpsError> {
         let marks = self.clone();
         on_worker(move || {
-            let journalled: Vec<gio::File> = journalled.iter().map(|uri| gio::File::for_uri(uri)).collect();
+            let backups: Vec<String> = moved_aside.into_iter().map(|old| old.backup).collect();
+            let known: Vec<gio::File> = journalled
+                .iter()
+                .chain(&backups)
+                .map(|uri| gio::File::for_uri(uri))
+                .collect();
             let mut leftovers = marks.collect_leftovers_blocking();
             leftovers.retain(|uri| {
                 let item = gio::File::for_uri(uri);
-                !journalled.iter().any(|staging| staging.equal(&item))
+                !known.iter().any(|known| known.equal(&item))
             });
+            leftovers.extend(backups.into_iter().filter(|uri| GioNode::new(uri).exists(None)));
             Ok(leftovers)
         })
         .await
@@ -319,17 +332,26 @@ pub const UNFINISHED_TITLE: &str = crate::i18n::message_id("File operations did 
 const LISTED_LEFTOVERS: usize = 10;
 
 /// What the dialog says about `leftovers`, URIs from
-/// [`UnfinishedMarks::collect_leftovers`]: local items by path.
-pub fn leftovers_message(leftovers: &[String]) -> String {
-    let mut lines: Vec<String> = leftovers
-        .iter()
-        .take(LISTED_LEFTOVERS)
-        .map(|uri| {
-            let file = gio::File::for_uri(uri);
-            file.path()
-                .map_or_else(|| uri.clone(), |path| path.display().to_string())
-        })
-        .collect();
+/// [`UnfinishedMarks::collect_leftovers`]: local items by path. One of
+/// `moved_aside` says what it was called.
+pub fn leftovers_message(leftovers: &[String], moved_aside: &[MovedAside]) -> String {
+    let line = |uri: &String| {
+        let file = gio::File::for_uri(uri);
+        let shown = file
+            .path()
+            .map_or_else(|| uri.clone(), |path| path.display().to_string());
+        let Some(old) = moved_aside.iter().find(|old| old.backup == *uri) else {
+            return shown;
+        };
+        crate::i18n::format_message(
+            "{item} (“{name}” before it was replaced)",
+            &[
+                ("item", &shown),
+                ("name", &GioNode::new(&old.original).display_name()),
+            ],
+        )
+    };
+    let mut lines: Vec<String> = leftovers.iter().take(LISTED_LEFTOVERS).map(line).collect();
     if leftovers.len() > LISTED_LEFTOVERS {
         lines.push(crate::i18n::format_message(
             "…and {count} more",
@@ -368,6 +390,48 @@ fn own_leftovers_in(folder: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// A merge leaves the old file it was replacing in a folder below the
+    /// destination: it is found, once, and named, unless it is gone.
+    ///
+    /// parity: OPS-038, XFER-010
+    #[test]
+    fn a_file_renamed_aside_in_a_merged_folder_is_reported_with_its_name() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let below = temp.path().join("target/Docs");
+        fs::create_dir_all(&below).expect("the folders");
+        let aside = |folder: &std::path::Path, digit: &str| MovedAside {
+            backup: gio::File::for_path(
+                folder.join(format!(".winspace-replaced-{}.backup", digit.repeat(32))),
+            )
+            .uri()
+            .into(),
+            original: gio::File::for_path(folder.join("plan 1.txt")).uri().into(),
+        };
+        let (there, gone) = (aside(&below, "a"), aside(&below, "b"));
+        let top = aside(&temp.path().join("target"), "c");
+        for old in [&there, &top] {
+            let path = gio::File::for_uri(&old.backup).path().expect("a path");
+            fs::write(path, b"old").expect("the old file");
+        }
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let target = gio::File::for_path(temp.path().join("target")).uri();
+        fs::write(marks.folder.join("0123456789abcdef"), target.as_bytes()).expect("a crashed run's mark");
+
+        let moved_aside = vec![there.clone(), gone, top.clone()];
+        let found = glib::MainContext::new()
+            .block_on(marks.collect_leftovers_besides(Vec::new(), moved_aside.clone()))
+            .expect("the leftovers");
+
+        assert_eq!(found, [there.backup, top.backup]);
+        let message = leftovers_message(&found, &moved_aside);
+        assert_eq!(
+            message.matches("(“plan 1.txt” before it was replaced)").count(),
+            2,
+            "{message}"
+        );
+    }
+
     /// parity: OPS-038
     #[test]
     fn a_run_that_never_finished_reports_its_staging_and_a_finished_one_nothing() {
@@ -398,7 +462,7 @@ mod tests {
         assert_eq!(after_crash, [format!("{target_uri}/{staging}")]);
         assert!(once_reported.is_empty(), "the mark is removed once reported");
         assert!(target.join(&staging).is_dir(), "nothing is deleted");
-        let message = leftovers_message(&after_crash);
+        let message = leftovers_message(&after_crash, &[]);
         assert!(message.contains(&target.join(&staging).display().to_string()));
         assert!(message.ends_with("may have left the only copy of an item there."));
     }
