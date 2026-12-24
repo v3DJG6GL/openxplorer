@@ -6,7 +6,9 @@
 use gtk::prelude::*;
 
 use super::geometry::bounds;
-use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, drawn_window, wait_for_frames, wait_until, Fixture, TestWindow,
+};
 use crate::window::folder_pane::PanePage;
 
 /// Makes the empty folder "Empty" in `fixture`, opens a window on the
@@ -175,11 +177,10 @@ fn draws_accent_outline(test: &TestWindow, widget: &gtk::Widget) -> bool {
     const ACCENT: [u8; 3] = [0x00, 0x67, 0xc0];
     wait_for_frames(&test.window, 3);
     let window: gtk::Widget = test.window.clone().upcast();
+    let node = drawn_window(&window, |_| {
+        (f64::from(window.width()), f64::from(window.height()))
+    });
     let place = widget.compute_bounds(&window).expect("the widget is laid out");
-    let paintable = gtk::WidgetPaintable::new(Some(&window));
-    let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(&snapshot, f64::from(window.width()), f64::from(window.height()));
-    let node = snapshot.to_node().expect("the window draws");
     let renderer = window
         .native()
         .and_then(|native| native.renderer())
@@ -302,8 +303,16 @@ fn a_long_note_wraps_inside_the_pane() {
     let test = window_on_empty_folder(&fixture);
     let note = shown_note(&test).expect("the note shows");
     let one_line = bounds(&test, &note).height;
-    note.set_label(&"Dieser Ordner ist leer. ".repeat(12));
-    wait_for_frames(&test.window, 3);
+    let translation = "Dieser Ordner ist leer. ".repeat(12);
+    wait_until("the long empty-folder note to wrap", || {
+        // A pending pane refresh can restore the default text before GTK
+        // lays out the simulated translation.
+        if note.label().as_str() != translation.as_str() {
+            note.set_label(&translation);
+            return false;
+        }
+        note.is_mapped() && note.layout().line_count() > 1 && bounds(&test, &note).height > one_line
+    });
 
     let list = bounds(&test, test.window.folder_pane().details().column_view());
     let wrapped = bounds(&test, &note);
