@@ -16,20 +16,26 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::entry::{Entry, EntryKind};
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
 use ox_core::network::{
     begin_sign_out, DiscoveredServer, Discovery, ForgetScope, MountOutcome, NetworkError, SignOutRequest,
     WriteActivity, KEYRING_SAVE_NOTICE,
 };
 
+use super::drag_escape::drag_and_release;
+use super::right_drag::{item_on_screen, HOLD, PROBE};
+use super::sidebar::{saved_pins, seed_pins};
 use crate::folder_view::item::FileItem;
 use crate::icons::Art;
 use crate::locations::Page;
 use crate::network::Discoverer;
-use crate::test_support::file_entry;
 use crate::test_support::harness::{
-    capture, capture_dialog, descendants, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, capture_dialog, descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+    ThemeGuard,
 };
+use crate::test_support::pointer::{screen_point, Pointer};
+use crate::test_support::{file_entry, folder_entry};
 use crate::window::activation::{activation_for, Activation};
 use crate::window::folder_pane::PanePage;
 use crate::window::landing;
@@ -394,6 +400,190 @@ fn a_mapped_drive_letter_opens_in_the_address_bar() {
         .position(|label| label == "Projects (Z:)")
         .expect("the mapped share");
     assert!(this_pc < mapped && mapped < network, "{labels:?}");
+}
+
+/// Drags the row `name` of the list with the real pointer onto the top
+/// edge of the Quick access pin `onto`, where every drag pins.
+fn drag_row_before_pin(pointer: &mut Pointer, test: &TestWindow, name: &str, onto: &str) {
+    wait_until("an earlier pin request to end", || {
+        !test.window.imp().pinning.get()
+    });
+    wait_for_frames(&test.window, 3);
+    let from = item_on_screen(pointer, test, name);
+    let sidebar = test.window.sidebar();
+    let row = (60.0, sidebar.top_edge_of(onto));
+    let to = screen_point(pointer, sidebar.list(), row, PROBE);
+    drag_and_release(pointer, test, from, to, None);
+}
+
+/// A pin as [`saved_pins`] gives it.
+fn pin(uri: &str, label: &str) -> (String, String) {
+    (uri.to_owned(), label.to_owned())
+}
+
+/// A window on the computer `harbornas`, which lists its two services, a
+/// shared folder `Projects` and a printer, with the pins `Alpha` and
+/// `Beta` of `fixture` and one of `Projects`, pinned already so that a
+/// drop asks GIO nothing about it. Nothing is asked of a server.
+fn open_harbor_nas(fixture: &Fixture) -> TestWindow {
+    let test = TestWindow::open(&fixture.uri());
+    let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
+    let pins = [
+        (alpha.as_str(), "Alpha"),
+        (beta.as_str(), "Beta"),
+        (HARBOR_PROJECTS, "Projects"),
+    ];
+    seed_pins(&test, &pins);
+    test.context
+        .network()
+        .set_discoverer(Discoverer::finding(harbor_files()));
+    test.window.navigate(Page::Network.uri()).expect("Network");
+    test.wait_for_listing("Network");
+    test.window
+        .navigate("smb://harbornas.local/")
+        .expect("the computer");
+    test.wait_for_listing("the computer");
+    let listed = |name: &str, target: Option<&str>| {
+        let mut entry = folder_entry(name);
+        entry.kind = EntryKind::Mountable;
+        entry.uri = format!("smb://harbornas.local/{name}");
+        entry.is_virtual = true;
+        entry.is_dir = target.is_some();
+        entry.target_uri = target.map(str::to_owned);
+        entry
+    };
+    let rows: [Entry; 2] = [listed("Projects", Some(HARBOR_PROJECTS)), listed("Printer", None)];
+    let store = {
+        let session = test.window.imp().session.borrow();
+        session.active().expect("one tab").store.clone()
+    };
+    for row in rows {
+        store.append(&FileItem::new(row));
+    }
+    wait_until("the share and the printer", || test.names().len() == 4);
+    test
+}
+
+/// The fictional shared folder of `harbornas`.
+const HARBOR_PROJECTS: &str = "smb://harbornas.local/Projects";
+
+/// A computer dragged with the real pointer from Network's list between
+/// two pins is pinned there once, with the address and label its own
+/// "Pin to Quick access" saves; dragged again, its pin moves.
+///
+/// parity: DND-014, HOME-008
+#[gtk::test]
+fn a_computer_dragged_from_network_to_quick_access_is_pinned_there_once() {
+    const STUDIO: &str = "smb://studio-nas/";
+    let fixture = Fixture::standard();
+    let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
+    for name in ["Alpha", "Beta"] {
+        std::fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    seed_pins(&test, &[(&alpha, "Alpha"), (&beta, "Beta")]);
+    let found = Discovery {
+        servers: vec![studio_nas()],
+        warnings: Vec::new(),
+    };
+    test.context.network().set_discoverer(Discoverer::finding(found));
+    test.window.navigate(Page::Network.uri()).expect("Network");
+    test.wait_for_listing("Network");
+    let order = || saved_pins(&test, &[STUDIO, &alpha, &beta]);
+    let message = test.window.shown_message();
+
+    drag_row_before_pin(&mut pointer, &test, "studio-nas", "Beta");
+    let studio = pin(STUDIO, "studio-nas");
+    let (alpha_pin, beta_pin) = (pin(&alpha, "Alpha"), pin(&beta, "Beta"));
+    wait_until("the computer between the pins", || {
+        order() == [alpha_pin.clone(), studio.clone(), beta_pin.clone()]
+    });
+
+    drag_row_before_pin(&mut pointer, &test, "studio-nas", "Alpha");
+    wait_until("its pin before Alpha", || {
+        order() == [studio.clone(), alpha_pin.clone(), beta_pin.clone()]
+    });
+    assert_eq!(test.context.settings_data().pins.len(), 3, "no second pin");
+    assert_eq!(test.window.shown_message(), message, "and no toast");
+    pointer.move_to(720, 500);
+}
+
+/// A shared folder of a computer's list drags as its navigation pane row
+/// does, a folder for other apps too: its pin moves between two others.
+/// Selected with a service, which may not leave the app, both only go to
+/// Quick access and are pinned in their order, with their own names.
+///
+/// parity: DND-014, SIDE-035
+#[gtk::test]
+fn shares_and_services_dragged_from_a_computer_go_to_quick_access() {
+    let fixture = Fixture::standard();
+    let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
+    for name in ["Alpha", "Beta"] {
+        std::fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let mut pointer = Pointer::connect();
+    let test = open_harbor_nas(&fixture);
+    let content = test.window.drag_content_for(test.position_of("Projects"));
+    let formats = content.expect("a share can be dragged").formats();
+    assert!(
+        formats.contains_type(gtk::gdk::FileList::static_type()),
+        "{formats}"
+    );
+    test.window.end_file_drag();
+    let projects = pin(HARBOR_PROJECTS, "Projects");
+    let (alpha_pin, beta_pin) = (pin(&alpha, "Alpha"), pin(&beta, "Beta"));
+
+    drag_row_before_pin(&mut pointer, &test, "Projects", "Beta");
+    let order = || saved_pins(&test, &[HARBOR_PROJECTS, &alpha, &beta]);
+    wait_until("the share between the pins", || {
+        order() == [alpha_pin.clone(), projects.clone(), beta_pin.clone()]
+    });
+
+    let sftp = "sftp://harbornas.local:2222/";
+    let model = test.window.folder_model();
+    model.select_only(test.position_of("Harbor Files (SFTP)"));
+    model.selection().select_item(test.position_of("Projects"), false);
+    drag_row_before_pin(&mut pointer, &test, "Harbor Files (SFTP)", "Alpha");
+    let all = || saved_pins(&test, &[HARBOR_PROJECTS, sftp, &alpha, &beta]);
+    wait_until("both before Alpha", || all().len() == 4 && all()[2] == alpha_pin);
+    let saved = all();
+    let labels: Vec<&String> = saved.iter().map(|(_, label)| label).collect();
+    let mut listed = test.names();
+    listed.retain(|name| ["Harbor Files (SFTP)", "Projects"].contains(&name.as_str()));
+    assert_eq!(labels[..2], listed.iter().collect::<Vec<_>>(), "in their order");
+    assert!(saved.contains(&projects) && saved.contains(&pin(sftp, "Harbor Files (SFTP)")));
+    assert_eq!(saved[2..], [alpha_pin, beta_pin]);
+    pointer.move_to(720, 500);
+}
+
+/// A printer of a computer's list starts no drag, alone or selected with a
+/// shared folder, and no toast speaks of an archive.
+///
+/// parity: DND-014, DND-003
+#[gtk::test]
+fn a_printer_in_a_computers_list_drags_nothing_and_shows_no_toast() {
+    let fixture = Fixture::standard();
+    for name in ["Alpha", "Beta"] {
+        std::fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let mut pointer = Pointer::connect();
+    let test = open_harbor_nas(&fixture);
+    let message = test.window.shown_message();
+    let pins = test.context.settings_data().pins;
+
+    drag_row_before_pin(&mut pointer, &test, "Printer", "Beta");
+    wait_for(HOLD);
+    assert_eq!(test.context.settings_data().pins, pins);
+    assert_eq!(test.window.shown_message(), message);
+
+    let model = test.window.folder_model();
+    model.select_only(test.position_of("Projects"));
+    model.selection().select_item(test.position_of("Printer"), false);
+    let content = test.window.drag_content_for(test.position_of("Projects"));
+    assert!(content.is_none(), "a printer among them refuses the drag");
+    assert_eq!(test.window.shown_message(), message);
+    pointer.move_to(720, 500);
 }
 
 /// Network in the navigation pane starts collapsed; expanding it looks for

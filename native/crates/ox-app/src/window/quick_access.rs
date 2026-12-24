@@ -70,13 +70,18 @@ fn pinnable_uris(uris: &[String], shown: &[Place]) -> Result<Vec<String>, DropRe
     Ok(pins)
 }
 
+/// The pin `place` of Quick access as it is saved again when it moves.
+fn shown_pin(place: &Place) -> BookmarkRequest {
+    BookmarkRequest::new(place.uri.clone(), place.label.clone())
+}
+
 /// The pin to save for the dropped `uri`: a place Quick access shows
 /// already keeps its label, and may be reordered while its share or
 /// server is away, without GIO (`verify_batch`); anything else is pinned only once GIO confirms a
 /// folder or share. Runs GIO synchronously; call it on a worker.
 fn verified_pin(uri: &str, shown: &[Place]) -> Result<BookmarkRequest, EntryError> {
     if let Some(place) = shown.iter().find(|place| place.uri == uri) {
-        return Ok(BookmarkRequest::new(place.uri.clone(), place.label.clone()));
+        return Ok(shown_pin(place));
     }
     let target = verify_pin(uri, None, None::<&gio::Cancellable>)?;
     Ok(BookmarkRequest::new(target.uri, target.label))
@@ -93,7 +98,7 @@ impl BrowserWindow {
         // Without a label the pin is named after the folder
         // (`label or entry['name']` in Python).
         match pin_target(entry, None) {
-            Ok(target) => self.pin(target.uri, target.label, None),
+            Ok(target) => self.pin(target.uri, target.label),
             Err(EntryError::NotPinnable) => self.show_message(ox_core::i18n::gettext_static(FOLDERS_ONLY)),
             Err(error) => self.show_message(&error.to_string()),
         }
@@ -128,14 +133,14 @@ impl BrowserWindow {
             return;
         };
         let label = self.imp().locations.borrow().title_for(&uri);
-        self.pin(uri, label, None);
+        self.pin(uri, label);
     }
 
     /// Pins the location `uri` to Quick access, named as the window names
     /// it: a drive's Pin to Quick access.
     pub(super) fn pin_location(&self, uri: &str) {
         let label = self.imp().locations.borrow().title_for(uri);
-        self.pin(uri.to_owned(), label, None);
+        self.pin(uri.to_owned(), label);
     }
 
     /// Whether `uri` is pinned to Quick access.
@@ -146,10 +151,9 @@ impl BrowserWindow {
             .any(|place| same_location(&place.uri, uri))
     }
 
-    /// Adds a Quick access pin before the pin at `before`, or at the end;
-    /// as in Windows Explorer, only a failure is shown, and a folder pinned
-    /// already stays as it is.
-    fn pin(&self, uri: String, label: String, before: Option<String>) {
+    /// Adds a Quick access pin; as in Windows Explorer, only a failure
+    /// is shown, and a folder pinned already stays as it is.
+    fn pin(&self, uri: String, label: String) {
         let quick_access = self.places().quick_access;
         if quick_access.iter().any(|place| same_location(&place.uri, &uri)) {
             return;
@@ -157,14 +161,19 @@ impl BrowserWindow {
         if !self.start_pinning() {
             return;
         }
+        self.save_pins(vec![BookmarkRequest::new(uri, label)], None, &quick_access);
+    }
+
+    /// Saves `requests` as pins before the pin at `before`, or at the end,
+    /// in the Quick access order `shown`, and ends the pin request.
+    fn save_pins(&self, requests: Vec<BookmarkRequest>, before: Option<String>, shown: &[Place]) {
         // Saved with the order the pane shows, so a pin at the end goes
         // after the last one, as in Windows 11; without it, the standard
         // folders the order did not name yet went after the new pin.
-        let shown_order: Vec<String> = quick_access.into_iter().map(|place| place.uri).collect();
+        let shown_order: Vec<String> = shown.iter().map(|place| place.uri.clone()).collect();
         let change: Change = Box::new(move |settings| {
-            let request = BookmarkRequest::new(uri, label);
             settings
-                .pin_many(&[request], before.as_deref(), Some(&shown_order))
+                .pin_many(&requests, before.as_deref(), Some(&shown_order))
                 .map(|_pins| ())
         });
         self.context().change_settings(
@@ -206,33 +215,35 @@ impl BrowserWindow {
         Ok(())
     }
 
-    /// Takes the location at `uris` of the app's own pin-only drag
-    /// (SIDE-008), dropped before the pin at `before`, or at the end: a
-    /// pin moves there, and a server or network folder that is not pinned
-    /// yet is pinned there as [`Self::pin_location`] pins it, without GIO,
-    /// as the app itself offered it.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::pin_dropped`], for a pin.
-    pub(super) fn pin_offered(&self, uris: &[String], before: Option<String>) -> Result<(), DropRefusal> {
-        match uris {
-            [uri] if !self.is_pinned(uri) => {
-                let label = self.imp().locations.borrow().title_for(uri);
-                self.pin(uri.clone(), label, before);
-                Ok(())
-            }
-            _ => self.pin_dropped(uris, before),
+    /// Takes `offered`, what the app's own pin-only drag brings
+    /// (SIDE-008), dropped before the pin at `before`, or at the end: a pin
+    /// moves there, and a computer, server or network folder that is not
+    /// pinned yet is pinned there as "Pin to Quick access" pins it, without
+    /// GIO, as the app itself offered it.
+    pub(super) fn pin_offered(&self, offered: &[BookmarkRequest], before: Option<String>) {
+        if !self.start_pinning() {
+            return;
         }
+        let shown = self.places().quick_access;
+        let requests = offered
+            .iter()
+            .map(|pin| {
+                shown
+                    .iter()
+                    .find(|place| same_location(&place.uri, &pin.uri))
+                    .map_or_else(|| pin.clone(), shown_pin)
+            })
+            .collect();
+        self.save_pins(requests, before, &shown);
     }
 
     /// Verifies the dropped `uris` off the main thread, then saves them as
     /// pins before `before` in the Quick access order `shown`.
     async fn save_dropped_pins(&self, uris: Vec<String>, before: Option<String>, shown: Vec<Place>) {
-        let shown_order: Vec<String> = shown.iter().map(|place| place.uri.clone()).collect();
+        let known = shown.clone();
         let verifying = gio::spawn_blocking(move || {
             uris.iter()
-                .map(|uri| verified_pin(uri, &shown))
+                .map(|uri| verified_pin(uri, &known))
                 .collect::<Result<Vec<_>, _>>()
         });
         let requests = match verifying.await {
@@ -251,25 +262,7 @@ impl BrowserWindow {
                 return;
             }
         };
-        let change: Change = Box::new(move |settings| {
-            settings
-                .pin_many(&requests, before.as_deref(), Some(&shown_order))
-                .map(|_pins| ())
-        });
-        self.context().change_settings(
-            change,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |result: Result<(), SettingsError>| match result {
-                    Ok(()) => window.end_pinning(),
-                    Err(error) => window.finish_pinning(&ox_core::i18n::format_message(
-                        "Could not pin: {error}",
-                        &[("error", &error.to_string())],
-                    )),
-                }
-            ),
-        );
+        self.save_pins(requests, before, &shown);
     }
 
     /// "Unpin from Quick access": removes the pin of `uri`; the folder

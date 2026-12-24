@@ -140,8 +140,9 @@ and does not "improve" them away.
    - A folder that GVfs alone reaches (WebDAV such as Nextcloud, SFTP, FTP
      and the like) and a whole SMB server cannot be dragged into another
      folder or another app: they can only be dragged to Quick access, from
-     the address bar or the navigation pane to pin them there (DND-014),
-     and their pins to reorder it (SIDE-008), in Pure Windows mode as well.
+     the address bar, the navigation pane or Network's list to pin them
+     there (DND-014), and their pins to reorder it (SIDE-008), in Pure
+     Windows mode as well.
      Windows drags any folder of its navigation pane, network locations
      included, wherever it is dropped; here such a location has no local
      path other apps could use, and a drag must never contact its server,

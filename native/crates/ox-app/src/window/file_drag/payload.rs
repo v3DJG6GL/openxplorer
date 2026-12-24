@@ -17,9 +17,12 @@ use std::path::PathBuf;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use ox_core::entry::{Entry, EntryKind};
-use ox_core::location::{file_uri, is_smb_location, is_smb_server, normalise};
+use ox_core::entry::{pin_target, Entry, EntryKind};
+use ox_core::location::{
+    file_uri, is_remote_location, is_server_location, is_smb_location, is_smb_server, normalise, scheme,
+};
 use ox_core::ops::is_recycle_bin_item;
+use ox_core::settings::BookmarkRequest;
 
 /// The most items one drag carries: as many as one transfer takes, so a
 /// drop never brings more than it can copy or move. Windows Explorer sets
@@ -50,8 +53,8 @@ pub(crate) enum DragRefusal {
     /// No items, or more than [`MAX_DRAGGED_ITEMS`], in a transfer's words.
     #[error("{}", ox_core::i18n::gettext("Select between 1 and 100,000 items."))]
     ItemCount,
-    /// An item that may not leave: a ZIP member, a share listing, a
-    /// server, a special file.
+    /// An item that may not leave: a ZIP member, a special file, or an
+    /// item on a server that is not SMB.
     #[error(
         "{}",
         ox_core::i18n::gettext("Extract the archive before dragging items out of it.")
@@ -108,6 +111,26 @@ pub(super) fn is_draggable(entry: &Entry) -> bool {
     let is_valid_address = normalise(uri).is_ok();
     let may_leave = (is_valid_address && is_draggable_location(uri)) || is_recycle_bin_item(uri);
     (is_plain_item || is_recent_file) && may_leave
+}
+
+/// Whether `entry` is a row of Network or of a server's list, which
+/// stands for a place on the network: a computer, one of its services, a
+/// shared folder, or something else such as a printer.
+pub(super) fn is_network_row(entry: &Entry) -> bool {
+    let uri = &entry.uri;
+    let is_on_network =
+        is_smb_location(uri) || is_remote_location(uri) || scheme(uri).as_deref() == Some("network");
+    entry.is_virtual && is_on_network
+}
+
+/// The pin a drag of the network row `entry` ([`is_network_row`]) offers,
+/// as its own "Pin to Quick access" saves it; `None` for a row that is no
+/// computer, service or shared folder, such as a printer or a workgroup,
+/// whose address reads like a server's.
+pub(super) fn network_row_pin(entry: &Entry) -> Option<BookmarkRequest> {
+    let pin = pin_target(entry, None).ok()?;
+    let is_place = is_server_location(&pin.uri) && (!is_smb_server(&pin.uri) || entry.is_network_computer());
+    is_place.then(|| BookmarkRequest::new(pin.uri, pin.label))
 }
 
 /// The URIs a drag of `entries` carries: every one, in order, without
@@ -288,6 +311,56 @@ mod tests {
             DragRefusal::ItemCount.to_string(),
             "Select between 1 and 100,000 items."
         );
+    }
+
+    /// Computers, services and shared folders are pinned under their own
+    /// address and name; a printer, and a workgroup, whose address reads
+    /// like a server's, are not; a row that is not on the network is none.
+    ///
+    /// parity: DND-014
+    #[test]
+    fn network_rows_offer_the_pin_their_menu_saves() {
+        let row = |kind: EntryKind, uri: &str, target: Option<&str>| {
+            let mut row = folder_entry("Projects");
+            row.kind = kind;
+            row.uri = uri.to_owned();
+            row.is_virtual = true;
+            row.is_dir = target.is_some();
+            row.target_uri = target.map(str::to_owned);
+            row
+        };
+        let computer = Entry::network_computer("smb://nas/".into(), "nas".into());
+        let service = Entry::network_service("sftp://nas.example/".into(), "Files (SFTP)".into());
+        let share = row(
+            EntryKind::Mountable,
+            "smb://nas/._projects",
+            Some("smb://nas/projects"),
+        );
+        let printer = row(EntryKind::Mountable, "smb://nas/printer", None);
+        let workgroup = row(
+            EntryKind::Shortcut,
+            "network:///smb-studio",
+            Some("smb://studio/"),
+        );
+        let recent = row(
+            EntryKind::Shortcut,
+            "recent:///1",
+            Some("file:///home/demo/Projects"),
+        );
+
+        let pin = |entry: &Entry| network_row_pin(entry).map(|pin| (pin.uri, pin.label));
+        let named = |uri: &str, label: &str| Some((uri.to_owned(), label.to_owned()));
+        assert_eq!(pin(&computer), named("smb://nas/", "nas"));
+        assert_eq!(pin(&service), named("sftp://nas.example/", "Files (SFTP)"));
+        assert_eq!(pin(&share), named("smb://nas/projects", "Projects"));
+        assert_eq!(pin(&printer), None);
+        assert_eq!(pin(&workgroup), None);
+        for listed in [&computer, &service, &share, &printer, &workgroup] {
+            assert!(is_network_row(listed), "{}", listed.uri);
+        }
+        for other in [&recent, &folder_entry("Projects"), &file_entry("notes.txt")] {
+            assert!(!is_network_row(other), "{}", other.uri);
+        }
     }
 
     /// parity: DND-003

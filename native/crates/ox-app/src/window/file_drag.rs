@@ -9,13 +9,13 @@
 //! selects only it first; a sidebar row carries its folder. A network
 //! location that may not leave the app (a whole SMB server, or a WebDAV,
 //! SFTP or FTP folder) is dragged from the sidebar or the address bar only
-//! to pin it, or to move its pin among the pins (DND-014, SIDE-008): its
-//! drag carries nothing for other apps, looks nothing up, and no other
-//! place of the app takes it. What the drag offers is built in
-//! [`payload`]. While the drag lasts its items are dimmed, and clicks on
-//! items are ignored from its start until shortly after its end, so the
-//! gesture never opens or reselects an item. Screen readers hear the drag
-//! start, with what it carries, and end (ACC-002).
+//! to pin it, or to move its pin among the pins (DND-014, SIDE-008), and
+//! so is a computer of Network's list: its drag carries nothing for other
+//! apps, looks nothing up, and no other place of the app takes it. What
+//! the drag offers is built in [`payload`]. While the drag lasts its items
+//! are dimmed, and clicks on items are ignored from its start until shortly
+//! after its end, so the gesture never opens or reselects an item. Screen
+//! readers hear the drag start, with what it carries, and end (ACC-002).
 //!
 //! Escape while the button is still held calls the drag off, as in
 //! Windows 11 File Explorer, so the release that follows drops nothing
@@ -51,8 +51,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::entry::Entry;
-use ox_core::location::is_server_location;
+use ox_core::location::{is_server_location, is_smb_share_root};
 use ox_core::network::local_path;
+use ox_core::settings::BookmarkRequest;
 
 use crate::announcement::announce;
 use crate::folder_view::item::FileItem;
@@ -64,7 +65,7 @@ use super::BrowserWindow;
 pub(crate) use label::{show_drag_label, DragLabel, DragVerb};
 #[cfg(test)]
 pub(crate) use label::{shown_drag_glyph, shown_drag_label};
-use payload::dragged_uris;
+use payload::{dragged_uris, is_network_row, network_row_pin};
 pub(crate) use payload::{is_draggable_location, DragPayload, DragRefusal, DraggedItems};
 
 /// How long clicks on items are ignored after a drag starts
@@ -118,9 +119,9 @@ pub(crate) struct OutgoingDrag {
     /// Whether anything dragged is not a folder, which cannot be pinned
     /// (DND-014).
     has_files: bool,
-    /// The label of what a pin-only drag pins or moves, which only goes
-    /// between Quick access pins (SIDE-008); `None` for a drag of files.
-    pin: Option<String>,
+    /// What a pin-only drag pins or moves, which only goes between Quick
+    /// access pins (SIDE-008); empty for a drag of files.
+    pins: Vec<BookmarkRequest>,
 }
 
 /// The mouse button a drag of files is made with.
@@ -172,9 +173,10 @@ thread_local! {
     /// Whether the items this process drags now include a file, which a
     /// drop between Quick access pins cannot pin (DND-014).
     static DRAGGED_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Whether this process drags only a location to pin, or its pin,
-    /// which goes nowhere but between pins (SIDE-008).
-    static DRAGGED_PIN_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What this process drags only to pin it, or to move its pin, which
+    /// goes nowhere but between pins (SIDE-008); empty for any other drag.
+    static DRAGGED_PINS: std::cell::RefCell<Vec<BookmarkRequest>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -243,7 +245,7 @@ fn finish_process_drag(drag: &gdk::Drag) {
 fn forget_dragged() {
     set_dragged(HashSet::new());
     DRAGGED_FILES.with(|files| files.set(false));
-    DRAGGED_PIN_ONLY.with(|pin_only| pin_only.set(false));
+    DRAGGED_PINS.with(|pins| pins.borrow_mut().clear());
     super::quiet_tooltips::end_drag_quiet_everywhere();
 }
 
@@ -258,11 +260,17 @@ pub(crate) fn drags_files() -> bool {
     DRAGGED_FILES.with(std::cell::Cell::get)
 }
 
-/// True while this process drags a location that only goes between the
-/// Quick access pins: no folder, tab, app or Recycle Bin takes it
+/// True while this process drags locations that only go between the
+/// Quick access pins: no folder, tab, app or Recycle Bin takes them
 /// (SIDE-008).
 pub(crate) fn drags_pin_only() -> bool {
-    DRAGGED_PIN_ONLY.with(std::cell::Cell::get)
+    DRAGGED_PINS.with(|pins| !pins.borrow().is_empty())
+}
+
+/// The pins this process's pin-only drag offers (SIDE-008), with the
+/// labels to save; empty for any other drag.
+pub(crate) fn offered_pins() -> Vec<BookmarkRequest> {
+    DRAGGED_PINS.with(|pins| pins.borrow().clone())
 }
 
 /// The items this process drags now, from any of its windows.
@@ -451,7 +459,13 @@ impl BrowserWindow {
                 }
                 let position = window.folder_pane().owners().position_at(&view, x, y)?;
                 let content = window.drag_content_for(position)?;
-                source.set_actions(drag_actions(&content, button, source.current_event_state()));
+                // As its navigation pane row: a drive is only ever linked to.
+                let actions = if window.drags_mapped_share() {
+                    DRIVE_DRAG_ACTIONS
+                } else {
+                    drag_actions(&content, button, source.current_event_state())
+                };
+                source.set_actions(actions);
                 Some(content)
             }
         ));
@@ -589,6 +603,8 @@ impl BrowserWindow {
     /// What dragging the item at `position` offers, selecting only it
     /// first when it is not selected; `None` while an operation runs or
     /// when the selection may not leave the app, which the toast explains.
+    /// Rows of Network and of a server's list drag as
+    /// [`Self::network_rows_drag_content`] says.
     pub(super) fn drag_content_for(&self, position: u32) -> Option<gdk::ContentProvider> {
         if !self.may_start_drag() {
             return None;
@@ -613,12 +629,42 @@ impl BrowserWindow {
                 payload,
                 art,
                 has_files,
-                pin: None,
+                pins: Vec::new(),
             }));
             return Some(content);
         }
+        if entries.iter().any(|entry| is_network_row(entry)) {
+            return self.network_rows_drag_content(&entries, art);
+        }
         let prepared = dragged_uris(&entries).and_then(|uris| DragPayload::new(uris, local_path));
         self.offer_drag(prepared, art, has_files)
+    }
+
+    /// What dragging `rows` of Network or of a server's list, drawn with
+    /// `art`, offers: shared folders alone what their navigation pane rows
+    /// offer ([`Self::sidebar_drag_content`]), and computers and services,
+    /// with or without shares, a drag that only pins them all (DND-014).
+    /// `None`, without a message, when one of them is no such place.
+    fn network_rows_drag_content(&self, rows: &[&Entry], art: Art) -> Option<gdk::ContentProvider> {
+        let pins = rows
+            .iter()
+            .map(|row| network_row_pin(row))
+            .collect::<Option<Vec<_>>>()?;
+        if pins.iter().all(|pin| is_draggable_location(&pin.uri)) {
+            let uris = pins.into_iter().map(|pin| pin.uri).collect();
+            return self.offer_drag(DragPayload::new(uris, local_path), art, false);
+        }
+        Some(self.pin_drag_content(pins, art))
+    }
+
+    /// Whether the drag prepared now carries shared folders, one of them a
+    /// drive This PC lists.
+    fn drags_mapped_share(&self) -> bool {
+        let outgoing = self.imp().outgoing_drag.borrow();
+        let uris = outgoing
+            .as_ref()
+            .map_or(&[][..], |drag| drag.payload.uris.as_slice());
+        uris.iter().all(|uri| is_smb_share_root(uri)) && !self.split_drives(uris).drives.is_empty()
     }
 
     /// What dragging the sidebar's folder at `uri` offers: a server or a
@@ -635,7 +681,7 @@ impl BrowserWindow {
             }
             let label = self.imp().locations.borrow().title_for(&uri);
             let art = Art::for_smb_location(&uri, &self.places().network);
-            return Some(self.pin_drag_content(uri, label, art));
+            return Some(self.pin_drag_content(vec![BookmarkRequest::new(uri, label)], art));
         }
         // A drive is dragged as a drive, as This PC's tiles drag it.
         let is_drive = !self.split_drives(std::slice::from_ref(&uri)).drives.is_empty();
@@ -658,22 +704,22 @@ impl BrowserWindow {
         if is_draggable_location(&uri) || !self.may_start_drag() {
             return None;
         }
-        Some(self.pin_drag_content(uri, label, art))
+        Some(self.pin_drag_content(vec![BookmarkRequest::new(uri, label)], art))
     }
 
-    /// Remembers and returns the drag of the location at `uri`, called
-    /// `label`, that only goes between the Quick access pins (SIDE-008).
-    /// It carries only the location's own address, for this process: no
+    /// Remembers and returns the drag of the locations `pins`, with their
+    /// labels, that only goes between the Quick access pins (SIDE-008).
+    /// It carries only the locations' own addresses, for this process: no
     /// file list or text for other apps, and nothing is asked of GIO or
-    /// the server.
-    fn pin_drag_content(&self, uri: String, label: String, art: Art) -> gdk::ContentProvider {
-        let payload = DragPayload::own_only(vec![uri]);
+    /// a server.
+    fn pin_drag_content(&self, pins: Vec<BookmarkRequest>, art: Art) -> gdk::ContentProvider {
+        let payload = DragPayload::own_only(pins.iter().map(|pin| pin.uri.clone()).collect());
         let content = payload.own_content();
         self.imp().outgoing_drag.replace(Some(OutgoingDrag {
             payload,
             art,
             has_files: false,
-            pin: Some(label),
+            pins,
         }));
         content
     }
@@ -703,7 +749,7 @@ impl BrowserWindow {
                     payload,
                     art,
                     has_files,
-                    pin: None,
+                    pins: Vec::new(),
                 }));
                 Some(content)
             }
@@ -735,17 +781,17 @@ impl BrowserWindow {
         let dragged: HashSet<String> = outgoing.payload.uris.iter().cloned().collect();
         set_dragged(dragged.clone());
         DRAGGED_FILES.with(|files| files.set(outgoing.has_files));
-        DRAGGED_PIN_ONLY.with(|pin_only| pin_only.set(outgoing.pin.is_some()));
+        DRAGGED_PINS.with(|pins| pins.borrow_mut().clone_from(&outgoing.pins));
         self.quiet_tooltips_for_drag();
         self.folder_pane().owners().show_dragged_items(dragged);
         if outgoing.payload.remote_only > 0 {
             self.show_message(ox_core::i18n::gettext_static(REMOTE_ONLY_MESSAGE));
         }
         // A pin is named by its label: its address is not looked up.
-        let announcement = outgoing.pin.as_ref().map_or_else(
-            || drag_announcement(&outgoing.payload.uris),
-            |label| dragging_named(label),
-        );
+        let announcement = match outgoing.pins.as_slice() {
+            [pin] => dragging_named(&pin.label),
+            _ => drag_announcement(&outgoing.payload.uris),
+        };
         announce(self, &announcement, gtk::AccessibleAnnouncementPriority::Medium);
         Some(outgoing)
     }
@@ -1006,7 +1052,7 @@ mod tests {
             payload,
             art: Art::Folder,
             has_files: true,
-            pin: None,
+            pins: Vec::new(),
         }));
 
         test.window.show_file_drag_feedback();

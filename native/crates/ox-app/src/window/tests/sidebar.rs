@@ -367,7 +367,7 @@ const MEDIA: &str = "sftp://nas.example/srv/media";
 
 /// Pins `pins` (address, label) through the settings file, as another
 /// window would, and waits until the sidebar shows them.
-fn seed_pins(test: &TestWindow, pins: &[(&str, &str)]) {
+pub(super) fn seed_pins(test: &TestWindow, pins: &[(&str, &str)]) {
     let mut settings = Settings::open(test.settings_directory());
     for (uri, label) in pins {
         settings
@@ -578,7 +578,7 @@ fn drag_crumb_before_pin(pointer: &mut Pointer, test: &TestWindow, uri: &str, on
 }
 
 /// The saved Quick access pins in order, address and label.
-fn saved_pins(test: &TestWindow, uris: &[&str]) -> Vec<(String, String)> {
+pub(super) fn saved_pins(test: &TestWindow, uris: &[&str]) -> Vec<(String, String)> {
     let saved = test.context.settings_data();
     let pin_of = |uri: &String| saved.pins.iter().find(|pin| pin.uri == *uri);
     saved

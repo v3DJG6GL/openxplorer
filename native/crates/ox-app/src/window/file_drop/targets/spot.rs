@@ -14,7 +14,9 @@ use gtk::subclass::prelude::*;
 use ox_core::location::{same_location, TRASH_URI};
 
 use super::DropZone;
-use crate::window::file_drag::{drags_files, drags_pin_only, is_being_dragged, is_draggable_location};
+use crate::window::file_drag::{
+    drags_files, drags_pin_only, is_being_dragged, is_draggable_location, offered_pins,
+};
 use crate::window::file_drop::DropDestination;
 use crate::window::session::TabId;
 use crate::window::sidebar::SidebarDropSpot;
@@ -52,7 +54,7 @@ impl DropSpot {
             DropSpot::Sidebar(SidebarDropSpot::Volume { id, .. }) => DropDestination::Volume(id.clone()),
             DropSpot::Sidebar(SidebarDropSpot::Pin { before, .. }) => DropDestination::QuickAccess {
                 before: before.clone(),
-                pin_only: drags_pin_only(),
+                offered: offered_pins(),
             },
             DropSpot::Crumb(folder) | DropSpot::Tab { folder, .. } | DropSpot::TreeFolder { folder, .. } => {
                 DropDestination::for_folder(folder.clone())

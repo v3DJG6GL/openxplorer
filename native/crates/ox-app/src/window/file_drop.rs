@@ -42,6 +42,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::location::{require_item_uri, same_location, LocationError, TRASH_URI};
 use ox_core::ops::{is_recycle_bin_item, LinkRequest};
+use ox_core::settings::BookmarkRequest;
 use ox_core::transfer::TransferMode;
 
 use super::activation::query_entry;
@@ -87,8 +88,9 @@ pub(crate) enum DropDestination {
     QuickAccess {
         /// The pin the new pins go before.
         before: Option<String>,
-        /// Whether the app's own pin-only drag brings them (SIDE-008).
-        pin_only: bool,
+        /// The pins the app's own pin-only drag brings (SIDE-008); empty
+        /// for any other drop.
+        offered: Vec<BookmarkRequest>,
     },
     /// Given to this program to open (DND-026).
     Program(ProgramTarget),
@@ -500,11 +502,13 @@ impl BrowserWindow {
             DropDestination::Folder(folder) => self.drop_into_folder(uris, folder, action),
             // `deliver_drop` mounts the volume and sends its root instead.
             DropDestination::Volume(_) => Err(DropRefusal::NoDestination),
-            DropDestination::QuickAccess {
-                before,
-                pin_only: true,
-            } => self.pin_offered(uris, before),
-            DropDestination::QuickAccess { before, .. } => self.pin_dropped(uris, before),
+            DropDestination::QuickAccess { before, offered } if offered.is_empty() => {
+                self.pin_dropped(uris, before)
+            }
+            DropDestination::QuickAccess { before, offered } => {
+                self.pin_offered(&offered, before);
+                Ok(())
+            }
             DropDestination::Program(program) => {
                 let items = dropped_uris(uris)?;
                 self.open_with_program(program, items);

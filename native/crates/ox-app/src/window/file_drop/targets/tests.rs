@@ -335,7 +335,7 @@ fn folders_dropped_on_quick_access_are_pinned_and_files_are_not() {
     let test = TestWindow::open(&fixture.uri());
     let destination = Some(DropDestination::QuickAccess {
         before: None,
-        pin_only: false,
+        offered: Vec::new(),
     });
 
     let folder_taken = test
@@ -753,7 +753,7 @@ fn a_folder_dropped_on_the_pin_row_of_an_empty_quick_access_is_pinned() {
         destination,
         Some(DropDestination::QuickAccess {
             before: None,
-            pin_only: false
+            offered: Vec::new(),
         })
     );
     let taken = test

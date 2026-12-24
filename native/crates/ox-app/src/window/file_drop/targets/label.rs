@@ -430,7 +430,7 @@ mod tests {
                 DropAction::Copy,
                 &DropDestination::QuickAccess {
                     before: None,
-                    pin_only: false
+                    offered: Vec::new(),
                 },
                 &items()
             ),
