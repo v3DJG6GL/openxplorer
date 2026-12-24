@@ -390,7 +390,7 @@ impl BrowserWindow {
         let pane = self.folder_pane();
         let flags = gtk::ListScrollFlags::FOCUS;
         let list: gtk::Widget = if pane.details().grouped().as_ref() == Some(&model) {
-            pane.details().column_view().scroll_to(slot, None, flags, None);
+            pane.details().scroll_to_row(slot, flags, None);
             pane.details().column_view().clone().upcast()
         } else if pane.icon_view().grouped().as_ref() == Some(&model) {
             pane.icon_view().scroll_to_slot(slot, flags, None);
@@ -529,8 +529,13 @@ impl BrowserWindow {
                 window,
                 move || {
                     let pane = window.folder_pane();
-                    let on_item = GtkWindowExt::focus(&window)
-                        .is_some_and(|focus| pane.owners().position_of(&focus).is_some());
+                    // Looking for the item goes through every row on screen,
+                    // so not for a menu or another part of the window.
+                    let on_item = GtkWindowExt::focus(&window).is_some_and(|focus| {
+                        focus.is_ancestor(pane)
+                            && focus.ancestor(gtk::Popover::static_type()).is_none()
+                            && pane.owners().position_of(&focus).is_some()
+                    });
                     if on_item {
                         window.imp().key_heading.replace(None);
                     }
