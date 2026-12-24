@@ -444,7 +444,10 @@ fn parse_line(line: &str) -> Option<Line> {
     let (address, folded) = (hex(fields.next()?)?, hex(fields.next()?)?);
     let source = fields.next()?;
     let gone = source.strip_prefix('-');
-    let source = hex(gone.unwrap_or(source))?;
+    // The first version's line of a move names no original, and may be from
+    // before the move was made.
+    let is_named = source != "-";
+    let source = if is_named { hex(gone.unwrap_or(source))? } else { 0 };
     let identity = match fields.next()? {
         "-" => None,
         identity => {
@@ -460,7 +463,7 @@ fn parse_line(line: &str) -> Option<Line> {
         // Another item at the address of one that is gone is not the one
         // that arrived.
         source: gone.is_none().then_some(Address::Digest(source)),
-        is_sure: unsure.is_none(),
+        is_sure: unsure.is_none() && is_named,
     };
     fields.next().is_none().then_some(Line {
         folded,

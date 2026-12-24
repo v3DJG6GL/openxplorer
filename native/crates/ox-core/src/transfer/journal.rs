@@ -1556,6 +1556,30 @@ mod tests {
         }
     }
 
+    /// The first version's record of a move names no original, and does not
+    /// say whether the move was made: Replace refuses the next item of that
+    /// name, and the check of the resumed run asks about it.
+    ///
+    /// parity: OPS-038, XFER-009
+    #[test]
+    fn a_line_of_the_first_version_counts_as_a_move_without_an_answer() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        let transfer = crashed_after_arrivals(temp, TransferMode::Move, &["a.txt"]);
+        let path = transfer.paths.arrived();
+        let line = fs::read_to_string(&path).expect("the line");
+        let fields: Vec<&str> = line.split(' ').collect();
+        fs::write(&path, format!("{} {} - -\n", fields[0], fields[1])).expect("an old line");
+
+        let run = transfer.resume(&[]);
+
+        assert!(knows(&run, temp, "other", "a.txt"));
+        let arrivals = run.journal().arrivals();
+        let place = GioNode::new(&uri(&temp.join("a.txt")));
+        assert_eq!(arrivals.held(&place, None, &Cancellation::new()), Held::Maybe);
+        assert!(!arrivals.brought(&uri(&temp.join("from/a.txt"))));
+    }
+
     /// A last line the crash cut short is taken off, so the resumed run's
     /// own lines can be read after a second crash.
     ///
