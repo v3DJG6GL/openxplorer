@@ -18,12 +18,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
+use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
-use crate::location::{normalise, parent_location, require_item_uri, same_location};
-use crate::transfer::{Cancellation, Node, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS};
+use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
+use crate::transfer::{
+    Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
+};
 
 /// What the File Conflict window shows of one side of a conflict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -117,6 +121,69 @@ impl ConflictScan {
     }
 }
 
+/// Source addresses prepared on Copy. Keep one bounded selection, with
+/// no file data, handles or filesystem observations that can go stale.
+pub struct PreparedCopy {
+    files: ClipboardFiles,
+    parents: OnceLock<Vec<Option<String>>>,
+}
+
+impl PreparedCopy {
+    /// Keep the already validated list and derive its source folders in
+    /// the background. A queued task holds no selection after replacement.
+    pub fn start(files: &ClipboardFiles) -> Option<Arc<Self>> {
+        let uris = files.uris();
+        if files.mode() != ClipboardMode::Copy
+            || uris.len() > 1024
+            || uris.iter().map(String::len).sum::<usize>() > 256 * 1024
+        {
+            return None;
+        }
+        let copy = Arc::new(Self {
+            files: files.clone(),
+            parents: OnceLock::new(),
+        });
+        let pending = Arc::downgrade(&copy);
+        drop(gio::spawn_blocking(move || {
+            if let Some(copy) = pending.upgrade() {
+                let parents = copy.files.uris().iter().map(|uri| parent_location(uri)).collect();
+                let _ = copy.parents.set(parents);
+            }
+        }));
+        Some(copy)
+    }
+
+    /// The exact selection claimed by the clipboard provider.
+    pub fn files(&self) -> &ClipboardFiles {
+        &self.files
+    }
+
+    /// Check the destination and current filesystem state at paste time.
+    /// An immediate paste never waits for the source folders to be ready.
+    ///
+    /// # Errors
+    ///
+    /// As [`scan_name_conflicts`].
+    pub async fn scan(
+        self: Arc<Self>,
+        destination_folder: &str,
+        cancel: &Cancellation,
+    ) -> Result<ConflictScan, OpsError> {
+        let destination = destination_folder.to_owned();
+        let cancel = cancel.clone();
+        on_worker(move || {
+            scan_blocking(
+                TransferMode::Copy,
+                self.files.uris().to_vec(),
+                self.parents.get().map(Vec::as_slice),
+                &destination,
+                &cancel,
+            )
+        })
+        .await
+    }
+}
+
 /// The plan of copying or moving (`mode`) `uris` into the folder at
 /// `destination_folder`, with every name conflict, inside merged folders
 /// too. Hidden items and dangling links count: their names are taken too.
@@ -139,25 +206,29 @@ pub async fn scan_name_conflicts(
     let uris = uris.to_vec();
     let destination_folder = destination_folder.to_owned();
     let cancel = cancel.clone();
-    on_worker(move || scan_blocking(mode, &uris, &destination_folder, &cancel)).await
+    on_worker(move || {
+        if uris.is_empty() || uris.len() > MAX_ITEMS {
+            return Err(OpsError::failed(crate::i18n::gettext(
+                "Select between 1 and 100,000 items.",
+            )));
+        }
+        let items = uris
+            .iter()
+            .map(|uri| require_item_uri(uri))
+            .collect::<Result<Vec<String>, _>>()?;
+        scan_blocking(mode, items, None, &destination_folder, &cancel)
+    })
+    .await
 }
 
-/// [`scan_name_conflicts`] on the calling thread.
+/// Scan validated item URIs from [`ClipboardFiles`] or [`require_item_uri`].
 fn scan_blocking(
     mode: TransferMode,
-    uris: &[String],
+    items: Vec<String>,
+    parents: Option<&[Option<String>]>,
     destination_folder: &str,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
-    if uris.is_empty() || uris.len() > MAX_ITEMS {
-        return Err(OpsError::failed(crate::i18n::gettext(
-            "Select between 1 and 100,000 items.",
-        )));
-    }
-    let items = uris
-        .iter()
-        .map(|uri| require_item_uri(uri))
-        .collect::<Result<Vec<String>, _>>()?;
     let destination = normalise(destination_folder)?;
     let folder = GioNode::new(&destination);
     let kind = unless_cancelled(cancel, || folder.info(Some(cancel)))??.kind;
@@ -178,6 +249,7 @@ fn scan_blocking(
         )));
     }
     let mut asked: HashMap<String, bool> = HashMap::new();
+    let free_names = FreeNames::of(&folder, items.len(), cancel);
     let mut scan = ConflictScan {
         mode,
         destination_folder: destination.clone(),
@@ -186,11 +258,15 @@ fn scan_blocking(
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
     };
-    for uri in items {
-        let own_folder = parent_location(&uri).is_some_and(|parent| {
-            same_location(&parent, &destination)
-                || is_folder_at(&parent, destination_path.as_deref(), &mut asked)
-        });
+    for (index, uri) in items.into_iter().enumerate() {
+        let is_own = |parent: &str| {
+            same_location(parent, &destination)
+                || is_folder_at(parent, destination_path.as_deref(), &mut asked)
+        };
+        let own_folder = match parents {
+            Some(parents) => parents[index].as_deref().is_some_and(is_own),
+            None => parent_location(&uri).as_deref().is_some_and(is_own),
+        };
         if own_folder {
             // A copy into the item's own folder is kept as "name - Copy";
             // a cut item moved into it stays where it is, without asking,
@@ -209,7 +285,7 @@ fn scan_blocking(
             scan: &mut scan,
             cancel,
         }
-        .place(&source, &folder, 0)?;
+        .place(&source, uri, &folder, destination.clone(), &free_names, 0)?;
     }
     Ok(scan)
 }
@@ -243,6 +319,13 @@ fn is_folder_at(uri: &str, path: Option<&Path>, asked: &mut HashMap<String, bool
         .or_insert_with(|| resolved_path(&GioNode::new(uri)).as_deref() == Some(path))
 }
 
+/// GIO leaves characters such as `:` and `+` unescaped. Match the
+/// spelling of the selected items when descending into merged folders.
+fn canonical_uri(node: &GioNode) -> String {
+    let uri = node.uri();
+    normalise_item(&uri).unwrap_or(uri)
+}
+
 /// Walks the incoming items and the folders they merge into.
 struct Scanner<'a> {
     scan: &'a mut ConflictScan,
@@ -250,17 +333,35 @@ struct Scanner<'a> {
 }
 
 impl Scanner<'_> {
-    /// Plans `source` going into `folder`, at merge `depth`.
-    fn place(&mut self, source: &GioNode, folder: &GioNode, depth: usize) -> Result<(), OpsError> {
+    /// Plans `source` going into `folder`, whose names a listing found free
+    /// are `free_names`, at merge `depth`.
+    fn place(
+        &mut self,
+        source: &GioNode,
+        source_uri: String,
+        folder: &GioNode,
+        folder_uri: String,
+        free_names: &FreeNames,
+        depth: usize,
+    ) -> Result<(), OpsError> {
         let cancel = self.cancel;
-        let existing = GioNode::new(&folder.child(&source.name()).uri());
-        // OPS-027: a query the user cancelled answers "free", and "no
-        // conflicts" starts the copy at once, so it must not count.
-        let taken = unless_cancelled(cancel, || existing.exists(Some(cancel)))?;
-        if !taken {
-            self.free(source, folder);
+        let name = source.name();
+        // Listed as free a moment ago: nothing to ask.
+        if free_names.is_free(&name) {
+            unless_cancelled(cancel, || ())?;
+            self.free(source_uri, folder_uri);
             return Ok(());
         }
+        let existing = folder.item(&name);
+        // OPS-027: a query the user cancelled answers "free", and "no
+        // conflicts" starts the copy at once, so it must not count.
+        // Asked once: what is there says that the name is taken too.
+        let Ok(present) = unless_cancelled(cancel, || existing.info(Some(cancel)))? else {
+            self.free(source_uri, folder_uri);
+            return Ok(());
+        };
+        let present = facts_of(&present);
+        let existing_uri = canonical_uri(&existing);
         // An incoming item that is gone or cannot be read does not stop
         // the check: its name is still taken, so it stays a conflict,
         // with its own facts unknown and never merged, and is answered
@@ -270,62 +371,76 @@ impl Scanner<'_> {
         let incoming = match facts(source, cancel) {
             Ok(incoming) => incoming,
             Err(OpsError::NotFound(_) | OpsError::PermissionDenied(_)) => {
-                let present = facts(&existing, cancel)?;
-                self.conflict(source, folder, &existing, ItemFacts::default(), present);
+                self.conflict(
+                    source_uri,
+                    folder_uri,
+                    existing_uri,
+                    ItemFacts::default(),
+                    present,
+                );
                 return Ok(());
             }
             Err(error) => return Err(error),
         };
-        let present = facts(&existing, cancel)?;
         // The folder copied into itself or a folder inside it is left to
         // the engine, which refuses it with its own message.
         let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
         if incoming.is_folder && present.is_folder && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
-            children.sort_by_key(|child| child.display_name().to_lowercase());
+            children.sort_by_cached_key(|child| child.display_name().to_lowercase());
+            let free_names = FreeNames::of(&existing, children.len(), cancel);
             for child in children {
-                self.place(&GioNode::new(&child.uri()), &existing, depth + 1)?;
+                let child_node = GioNode::new(&child.uri());
+                let child_uri = canonical_uri(&child_node);
+                self.place(
+                    &child_node,
+                    child_uri,
+                    &existing,
+                    existing_uri.clone(),
+                    &free_names,
+                    depth + 1,
+                )?;
             }
-            self.scan.merged_folders.push(source.uri());
+            self.scan.merged_folders.push(source_uri);
             return Ok(());
         }
         if inside_itself {
-            self.free(source, folder);
+            self.free(source_uri, folder_uri);
             return Ok(());
         }
-        self.conflict(source, folder, &existing, incoming, present);
+        self.conflict(source_uri, folder_uri, existing_uri, incoming, present);
         Ok(())
     }
 
-    /// Plans `source` going into `folder` as a conflict with `existing`,
-    /// the item of its name there, with each side's facts.
+    /// Plans `source_uri` going into `folder_uri` as a conflict with
+    /// `existing_uri`, the item of its name there, with each side's facts.
     fn conflict(
         &mut self,
-        source: &GioNode,
-        folder: &GioNode,
-        existing: &GioNode,
+        source_uri: String,
+        folder_uri: String,
+        existing_uri: String,
         incoming: ItemFacts,
         present: ItemFacts,
     ) {
         let index = self.scan.conflicts.len();
         self.scan.conflicts.push(NameConflict {
-            incoming_uri: source.uri(),
-            existing_uri: existing.uri(),
+            incoming_uri: source_uri.clone(),
+            existing_uri,
             incoming,
             existing: present,
         });
         self.scan.items.push(PlannedItem {
-            uri: source.uri(),
-            destination_folder: folder.uri(),
+            uri: source_uri,
+            destination_folder: folder_uri,
             kind: PlannedKind::Conflict(index),
         });
     }
 
-    /// Plans `source` going into `folder` under its free name.
-    fn free(&mut self, source: &GioNode, folder: &GioNode) {
+    /// Plans `source_uri` going into `folder_uri` under its free name.
+    fn free(&mut self, source_uri: String, folder_uri: String) {
         self.scan.items.push(PlannedItem {
-            uri: source.uri(),
-            destination_folder: folder.uri(),
+            uri: source_uri,
+            destination_folder: folder_uri,
             kind: PlannedKind::Free,
         });
     }
@@ -340,16 +455,21 @@ fn is_inside(uri: &str, folder: &str) -> bool {
 /// The type, size and date of `node`, read without following a link.
 pub(super) fn facts(node: &GioNode, cancel: &Cancellation) -> Result<ItemFacts, OpsError> {
     let info = unless_cancelled(cancel, || node.info(Some(cancel)))??;
+    Ok(facts_of(&info))
+}
+
+/// What the File Conflict window shows of an item `info` describes.
+fn facts_of(info: &NodeInfo) -> ItemFacts {
     let is_folder = info.kind == NodeKind::Directory;
     let modified = info
         .modified
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|elapsed| elapsed.as_secs());
-    Ok(ItemFacts {
+    ItemFacts {
         is_folder,
         size: (!is_folder).then_some(info.size),
         modified,
-    })
+    }
 }
 
 #[cfg(test)]
