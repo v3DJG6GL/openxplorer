@@ -115,20 +115,23 @@ and does not "improve" them away.
      takes for one, such as `README` and `readme` on a share, both arrive,
      the later one with a number as "Keep both" gives it (`readme (2)`); so
      do `a:b`, stored as `a_b`, and an `a_b` beside it, which keeps its name
-     (the owner's decision, 2026-12-23). The same holds for what folders
-     merged into an existing one bring there, and for selected items that
-     meet at the destination, such as two `plan.txt` from different folders
-     in a search, where Windows asks; a name that was taken before is asked
-     about as in Windows. An item whose name another program takes between
-     that check and its turn gets a number too. When the action ends, also by
-     Cancel, the message "Some items were renamed" says "These names were
-     already taken in this location, so they were changed:" and lists what
-     arrived with a number, as `Project/readme → readme (2)`, at most 20 and
-     then a count (the owner's decision, 2026-12-23); without a number there
-     is no message. It waits for any other message, dialog or quick preview
-     in the window, and "Cancel and close" waits for it. It has no setting: a
-     Windows folder holds no two such names, and without it the folder could
-     not be copied at all
+     (the owner's decision, 2026-12-23). It has no setting: a Windows folder
+     holds no two such names, and without it the folder could not be copied
+     at all. Selected items that meet at the destination, such as two
+     `plan.txt` from different folders in a search, and what folders merged
+     into one both bring there, get a number too. There Windows asks, and its
+     Replace would throw away one of the items just selected; a number keeps
+     both, and the list below names it, so this has no setting either (the
+     owner's decision, 2026-12-24, for safety). A name that was taken before
+     is asked about as in Windows. An item whose name another program takes
+     between that check and its turn gets a number too. When the action ends,
+     also by Cancel, the message "Some items were renamed" says "These names
+     were already taken in this location, so they were changed:" and lists
+     what arrived with a number, as `Project/readme → readme (2)`, at most 20
+     and then a count (the owner's decision, 2026-12-23); without a number
+     there is no message. It waits for any other message, dialog or quick
+     preview in the window, and "Cancel and close" waits for it. Closing the
+     window or Quit first shows a list nobody has seen yet
      (`native/crates/ox-core/src/transfer/entry_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows

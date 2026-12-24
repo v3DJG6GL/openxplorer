@@ -118,9 +118,9 @@ impl AppState {
     }
 
     /// Quit `OpenXplorer`: every window closes and the Show in folder
-    /// service stops, unless an update is installing or a window writes
-    /// files (`quit_safely`, TAB-052). Returns whether the application
-    /// quits.
+    /// service stops, unless an update is installing, a window writes files
+    /// (`quit_safely`, TAB-052) or one has a list still to be read. Returns
+    /// whether the application quits.
     pub(super) fn quit_safely(&self, app: &gtk::Application) -> bool {
         if let Some(refusal) = self.context().updates().quit_refusal() {
             report_in_every_window(app, &refusal);
@@ -134,6 +134,15 @@ impl AppState {
         // Data safety: Quit never cuts off a write, in any window.
         if browser_windows_of(app).any(|window| window.has_running_write()) {
             report_in_every_window(app, QUIT_WHILE_WRITING);
+            return false;
+        }
+        // Nor does it lose a list of numbered entries nobody has seen.
+        let mut has_list = false;
+        for window in browser_windows_of(app).filter(BrowserWindow::show_next_list) {
+            window.present();
+            has_list = true;
+        }
+        if has_list {
             return false;
         }
         // SET-010: one question for every window with several tabs, then

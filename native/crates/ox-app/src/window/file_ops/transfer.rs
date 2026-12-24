@@ -351,6 +351,11 @@ impl BrowserWindow {
         drop(mark);
         drop(journal);
         self.end_transfer(&context.cancel);
+        // At once: a window that waits to close goes when nothing is
+        // written and no list is left to read.
+        if let Ok(outcome) = &outcome {
+            self.tell_numbered(&outcome.result.numbered);
+        }
         let written = scan
             .items
             .iter()
@@ -390,9 +395,6 @@ impl BrowserWindow {
             finished
         });
         self.conclude_operation_in(finished, origin.as_deref()).await;
-        if let Ok(outcome) = &outcome {
-            self.tell_numbered(&outcome.result.numbered);
-        }
         if let Some(message) = not_removed {
             self.show_message(&message);
         }

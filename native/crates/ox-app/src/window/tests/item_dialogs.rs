@@ -7,9 +7,11 @@
 //! `native-properties-security.png`, `native-properties-versions.png`,
 //! `native-previous-version-tab.png` and `native-size-scan.png`.
 
+use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib;
@@ -3620,6 +3622,109 @@ fn a_window_closes_only_after_its_lists_of_numbered_entries_were_read() {
         press(&test.wait_for_dialog("the list"), "OK");
     }
     wait_until("the window to close", || !test.window.is_visible());
+}
+
+/// A close of a window that writes nothing shows a list that waits behind
+/// the quick preview, and the window goes once it was read.
+///
+/// parity: XFER-002, TAB-049
+#[gtk::test]
+fn closing_a_window_shows_the_list_behind_its_quick_preview_first() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the files", || test.names().len() > 1);
+    assert!(test.window.open_quick_preview(0));
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+
+    test.window.close();
+
+    assert!(test.window.is_visible(), "the list is still to be read");
+    assert!(lists_numbered(&test, "Project/readme"));
+    wait_for(Duration::from_millis(300));
+    assert!(test.window.is_visible() && lists_numbered(&test, "Project/readme"));
+    press(&test.wait_for_dialog("the list"), "OK");
+    wait_until("the window to close", || !test.window.is_visible());
+}
+
+/// Each close shows the next list, also one behind another message, and
+/// the last one closes the window: it never stays open for ever.
+///
+/// parity: XFER-002, TAB-049
+#[gtk::test]
+fn a_window_closed_again_and_again_shows_each_list_then_closes() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window
+        .show_result_dialog("Extraction stopped", "The archive is damaged.");
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+    test.window.tell_numbered(&[numbered("Letters/readme")]);
+
+    for path in ["Project/readme", "Letters/readme"] {
+        test.window.close();
+        assert!(test.window.is_visible() && lists_numbered(&test, path), "{path}");
+    }
+    test.window.close();
+    assert!(!test.window.is_visible(), "every list was shown");
+}
+
+/// The list of a merged folder is there as soon as nothing is written any
+/// more, while the emptied folder is still being removed: a window that
+/// waits to close would go in between.
+///
+/// parity: XFER-002, TAB-049, OPS-008
+#[gtk::test]
+fn the_list_of_a_merged_folder_leaves_no_moment_to_close_the_window() {
+    let fixture = Fixture::standard();
+    for folder in ["Spring/Photos/Locked", "Summer/Photos"] {
+        fs::create_dir_all(fixture.path(folder)).expect("a folder");
+    }
+    // Cannot be moved to another folder, so the merge stops at a question
+    // before the file, which comes after it.
+    let locked = fixture.path("Spring/Photos/Locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("mode");
+    if fs::write(locked.join("probe"), "").is_ok() {
+        return; // Running as root, which moves anything.
+    }
+    fs::write(fixture.path("Spring/Photos/pier.jpg"), "Spring").expect("a file");
+    let test = TestWindow::open(&fixture.uri());
+    // Looks once nothing is written any more, before any other step of the
+    // main loop.
+    let listed = Rc::new(Cell::new(None));
+    test.window.transfer_panel().connect_visible_notify(glib::clone!(
+        #[weak(rename_to = window)]
+        test.window,
+        #[strong]
+        listed,
+        move |panel| {
+            if panel.get_visible() {
+                return;
+            }
+            let (window, listed) = (window.clone(), Rc::clone(&listed));
+            glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                assert!(!window.is_writing_files(), "the merge has ended");
+                listed.set(Some(window.dialog_layer().shown().is_some()));
+                glib::ControlFlow::Break
+            });
+        }
+    ));
+    let (source, target) = (fixture.uri_of("Spring"), fixture.uri_of("Summer"));
+    let window = test.window.clone();
+    glib::spawn_future_local(async move { window.merge_folder_into(&source, &target).await });
+
+    let panel = test.window.transfer_panel();
+    wait_until("the question", || panel.is_asking());
+    // Taken since the check: the moved one gets a number.
+    fs::write(fixture.path("Summer/Photos/pier.jpg"), "another program").expect("a file");
+    panel.press_failure("Skip");
+
+    wait_until("the merge to end", || listed.get().is_some());
+    wait_until("the list", || lists_numbered(&test, "pier.jpg"));
+    assert!(fixture.path("Summer/Photos/pier (2).jpg").is_file());
+    assert_eq!(
+        listed.get(),
+        Some(true),
+        "the window could close without the list"
+    );
 }
 
 /// "Cancel and close" also waits while any other message is open in the

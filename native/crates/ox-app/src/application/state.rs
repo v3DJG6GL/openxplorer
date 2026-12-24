@@ -681,6 +681,7 @@ mod tests {
     use ox_core::integration::{FileManagerMethod, FileManagerRequest};
     use ox_core::location::SETTINGS_URI;
     use ox_core::settings::{Appearance, PreferencesUpdate, Theme};
+    use ox_core::transfer::NumberedEntry;
     use tempfile::TempDir;
 
     use super::super::command_line::CommandRequest;
@@ -1373,6 +1374,31 @@ mod tests {
         // this closes the windows as Quit would, without quitting.
         close_all_windows();
         assert!(browser_windows().is_empty());
+    }
+
+    /// Quit shows a list of numbered entries nobody has seen and closes no
+    /// window, not even another one.
+    ///
+    /// parity: TAB-052, XFER-002
+    #[gtk::test]
+    fn quit_waits_for_a_list_of_numbered_entries() {
+        let app = TestApp::new();
+        app.state.open_window(&application(), None);
+        let listing = app.state.open_window(&application(), None);
+        for folder in ["Project", "Letters"] {
+            listing.tell_numbered(&[NumberedEntry {
+                path: format!("{folder}/readme"),
+                new_name: "readme (2)".to_owned(),
+            }]);
+        }
+        let first = listing.dialog_layer().shown().expect("the first list");
+
+        let quit = app.state.quit_safely(&application());
+
+        assert!(!quit);
+        assert_eq!(browser_windows().len(), 2, "no window closed");
+        let second = listing.dialog_layer().shown().expect("the second list");
+        assert_ne!(first, second);
     }
 
     /// While a drive is formatted, Quit and closing the last window wait,
