@@ -485,12 +485,12 @@ impl TransferEngine {
         )
     }
 
-    /// [`run`](Self::run) for items that go into the destination
-    /// folder as they are: selected ones, or those of a folder merged into it,
-    /// whose names were free. With Skip, an item whose name is taken gets a
-    /// number, as in a new folder (XFER-002): the destination may take
-    /// `readme` for `README`, items of different folders may have one name,
-    /// and another program may have taken it since.
+    /// [`run`](Self::run) for items that go into the destination folder as
+    /// they are: selected ones, or those of a folder merged into it, whose
+    /// names were free. With Skip, an item whose name is taken gets a number,
+    /// as in a new folder (XFER-002): the destination may take `readme` for
+    /// `README`, items of different folders may have one name, and another
+    /// program may have taken it since.
     ///
     /// # Errors
     ///

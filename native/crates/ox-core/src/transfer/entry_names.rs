@@ -41,9 +41,7 @@ pub(crate) struct EntryNames {
     numbers: HashMap<(String, ItemKind), u32>,
     /// How many items this copy has in the staging folder.
     stored: usize,
-    /// The names of the entries there, whose keys join `stored_keys` once
-    /// they are needed.
-    stored_names: Vec<OsString>,
+    /// The keys of the names of the entries there.
     stored_keys: HashSet<String>,
     /// How many names were refused for the entry being copied.
     refused: usize,
@@ -60,9 +58,7 @@ impl EntryNames {
 
     /// Whether `name` is that of an entry this copy stored, as a
     /// destination that ignores case compares it.
-    pub(crate) fn has_stored(&mut self, name: &OsStr) -> bool {
-        let new = self.stored_names.drain(..);
-        self.stored_keys.extend(new.map(|name| key_of(&name)));
+    pub(crate) fn has_stored(&self, name: &OsStr) -> bool {
         self.stored_keys.contains(&key_of(name))
     }
 
@@ -131,7 +127,7 @@ impl EntryNames {
     /// Counts the entry `own`, which is stored as `name`.
     pub(crate) fn store(&mut self, own: &OsStr, name: &OsStr) {
         self.stored += 1;
-        self.stored_names.push(name.to_owned());
+        self.stored_keys.insert(key_of(name));
         if own != name {
             self.taken.insert(key_of(name));
         }

@@ -11,10 +11,10 @@
 //! check looks inside each folder that meets a folder of its name, and
 //! the plan it returns says where every item goes: free items into their
 //! folder with the Skip policy, so a name that appears after the check is
-//! still never overwritten (the item gets a number), a copy into the item's own folder as `name -
-//! Copy` without asking, and each conflict as the user answers it
-//! ([`super::resolved_transfer`]). A file meeting a folder's name, or a
-//! folder a file's, is a conflict, never a merge.
+//! still never overwritten (the item gets a number), a copy into the
+//! item's own folder as `name - Copy` without asking, and each conflict as
+//! the user answers it ([`super::resolved_transfer`]). A file meeting a
+//! folder's name, or a folder a file's, is a conflict, never a merge.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
