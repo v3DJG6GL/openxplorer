@@ -814,6 +814,8 @@ mod tests {
     fn titles_fit_and_nudge_their_columns() {
         let long_name = "A rather long file name that needs a wide column.txt";
         let (view, _model) = view_of(&["a.txt", long_name]);
+        // As a folder that was opened: Size starts at its default width.
+        view.apply_column_widths(None);
         let titles = view.titles();
         assert!(titles.iter().all(|(_, title)| title.is_focusable()));
         let name = view.column(SortColumn::Name).expect("a Name column");

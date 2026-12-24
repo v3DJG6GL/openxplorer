@@ -1707,9 +1707,7 @@ fn the_widest_texts_far_down_the_list_count_wherever_it_is_scrolled() {
         "the large file counts while the list is at its top"
     );
     let scroll_to = |row: u32| {
-        details
-            .column_view()
-            .scroll_to(row, None, gtk::ListScrollFlags::NONE, None);
+        details.scroll_to_row(row, gtk::ListScrollFlags::NONE, None);
         wait_for_frames(&test.window, 3);
     };
     let scroll_to_end = || scroll_to(2_999);
@@ -2434,9 +2432,7 @@ fn the_fits_give_the_same_widths_wherever_the_list_is_scrolled() {
     wait_until("the 58 items to be listed", || test.names().len() == 58);
     wait_until("the columns to fit the window", || is_fitted_to_window(&details));
     let scroll_to = |row: u32| {
-        details
-            .column_view()
-            .scroll_to(row, None, gtk::ListScrollFlags::NONE, None);
+        details.scroll_to_row(row, gtk::ListScrollFlags::NONE, None);
         wait_for_frames(&test.window, 3);
     };
     let mut wrong = Vec::new();
