@@ -241,6 +241,7 @@ impl Replacement<'_> {
                 // the file, so only the source name goes, as the move asked.
                 let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
                 let backup = if same_file {
+                    self.arrivals.record_unsure(destination, incoming.identity);
                     source.delete()?;
                     None
                 } else if self
@@ -249,6 +250,8 @@ impl Replacement<'_> {
                 {
                     return Err(Arrivals::refusal(destination));
                 } else {
+                    // Recorded first, as above.
+                    self.arrivals.record_unsure(destination, incoming.identity);
                     let overwritten = self.overwrite(source, destination);
                     // Any other error can hide that the new file is there.
                     if !matches!(overwritten, Ok(_) | Err(TransferError::NotSupported(_))) {

@@ -1531,9 +1531,14 @@ mod tests {
             ask("answered.txt", identity(1));
             arrivals.add(&there("answered.txt"), identity(1));
         });
-        let arrivals = run.resume(&[]).journal().arrivals();
+        let run = run.resume(&[]);
+        let arrivals = run.journal().arrivals();
         let brought = |name: &str| arrivals.brought(&uri(&temp.join("from").join(name)));
         assert!(brought("answered.txt") && !brought("failed.txt") && !brought("last.txt"));
+        // An original that was not moved goes again; at the address of one
+        // that was, there is another item.
+        assert!(knows(&run, temp, "from", "answered.txt"));
+        assert!(!knows(&run, temp, "from", "failed.txt") && !knows(&run, temp, "from", "last.txt"));
 
         for (name, inode, held) in [
             ("answered.txt", None, Held::Yes),

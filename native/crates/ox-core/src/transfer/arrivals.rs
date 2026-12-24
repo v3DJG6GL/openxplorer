@@ -17,10 +17,11 @@
 //! original is still in place.
 //!
 //! A move whose answer never came may have been made all the same, so its
-//! item is recorded too. If it did not arrive, the worst is that Replace
-//! refuses an item it could have replaced. The journal says which moves
-//! were answered, as the check of a resumed run must not take another
-//! program's item for one that arrived ([`Arrivals::held`]).
+//! item is recorded too, also where it replaces an old file. If it did not
+//! arrive, the worst is that Replace refuses another item it could have
+//! replaced. The journal says which moves were answered, as the check of a
+//! resumed run must not take another program's item for one that arrived
+//! ([`Arrivals::held`]).
 //!
 //! The transfer journal keeps the same record (OPS-038), one [`line`] for
 //! each arrival, so a run resumed after a crash recognises what arrived
@@ -121,7 +122,7 @@ impl Arrivals {
         for line in lines.lines().filter_map(parse_line) {
             // An original that is still there after a move without an answer
             // was not moved.
-            if line.arrival.is_sure || line.arrival.source.is_some() {
+            if line.arrival.is_sure {
                 brought.insert(line.source);
             }
             arrivals.insert(line.folded, line.identity, line.arrival);
@@ -165,23 +166,30 @@ impl Arrivals {
         self.record(place, identity, false);
     }
 
+    /// [`Self::add_unsure`] for the journal alone, before a move that the
+    /// place may not be able to make.
+    pub(crate) fn record_unsure(&self, place: &dyn Node, identity: Option<ItemIdentity>) {
+        self.write(&as_file_uri(&place.uri()), identity, false);
+    }
+
     fn record(&mut self, place: &dyn Node, identity: Option<ItemIdentity>, is_sure: bool) {
         let address = as_file_uri(&place.uri());
+        self.write(&address, identity, is_sure);
         let folded = digest(&folded(&address));
-        let source = self.source_of(&address);
-        if let Some(journal) = &self.journal {
-            journal.arrived(|mode| {
-                let unsure = if is_sure { "" } else { UNSURE };
-                let line = line(digest(&address), folded, digest(&source), mode, identity);
-                format!("{unsure}{line}")
-            });
-        }
         let arrival = Arrival {
+            source: Some(Address::Known(self.source_of(&address))),
             address: Address::Known(address),
-            source: Some(Address::Known(source)),
             is_sure,
         };
         self.insert(folded, identity, arrival);
+    }
+
+    /// Writes the [`line`] of the item at `address` into the journal.
+    fn write(&self, address: &str, identity: Option<ItemIdentity>, is_sure: bool) {
+        if let Some(journal) = &self.journal {
+            let digests = [address, &folded(address), &self.source_of(address)].map(digest);
+            journal.arrived(|mode| line(digests, identity, mode, is_sure));
+        }
     }
 
     /// Adds `arrival`, by the digest of its folded address and by who it is.
@@ -410,20 +418,24 @@ fn digest(address: &str) -> u64 {
 /// folded one and of its original's, and its device and inode, all in hex;
 /// `-` for an unknown identity, and before the digest of an original that
 /// is gone after a move. After [`UNSURE`], the line is of a move that was
-/// asked for; once it was made, there is one without that mark too.
+/// asked for, whose original may still be there and go again; once it was
+/// made, there is one without that mark too.
 fn line(
-    address: u64,
-    folded: u64,
-    source: u64,
-    mode: TransferMode,
+    [address, folded, source]: [u64; 3],
     identity: Option<ItemIdentity>,
+    mode: TransferMode,
+    is_sure: bool,
 ) -> String {
-    let gone = if mode == TransferMode::Move { "-" } else { "" };
+    let (unsure, gone) = match (is_sure, mode) {
+        (false, _) => (UNSURE, ""),
+        (true, TransferMode::Move) => ("", "-"),
+        (true, _) => ("", ""),
+    };
     let identity = identity.map_or_else(
         || "-".to_owned(),
         |identity| format!("{:x}:{:x}", identity.device, identity.inode),
     );
-    format!("{address:016x} {folded:016x} {gone}{source:016x} {identity}\n")
+    format!("{unsure}{address:016x} {folded:016x} {gone}{source:016x} {identity}\n")
 }
 
 /// What a [`line`] says.

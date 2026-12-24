@@ -150,13 +150,13 @@ and does not "improve" them away.
      had arrived itself is asked about. So is one that meets an item which
      another program may have put there: the app was killed before the
      answer to a move came, and the place does not say who an item is, as a
-     share. Replace in the resumed run refuses
-     an item the interrupted one put there, as far as the journal knows
-     them: the last ones before a kill or a power cut may be missing. So a
-     file the resumed run replaces goes to the Recycle Bin, also with
-     `Settings → Files & folders → "When replacing a file, move the old one
-     to the Recycle Bin"` off. Where there is no Recycle Bin, as on a share,
-     such an item can still be replaced for good.
+     share. Replace in the resumed run refuses an item the interrupted one
+     put there, as far as the journal knows them: the last ones before a
+     power cut may be missing. So a file the resumed run replaces goes to
+     the Recycle Bin, also with `Settings → Files & folders → "When
+     replacing a file, move the old one to the Recycle Bin"` off. Where
+     there is no Recycle Bin, as on a share, such an item can still be
+     replaced for good.
    - Space opens a quick preview (`spaceQuickPreview`, Settings → Files &
      folders → Previews and thumbnails → "Press Space to quick-preview
      files") and stays on in Pure Windows mode: Windows 11 File Explorer has

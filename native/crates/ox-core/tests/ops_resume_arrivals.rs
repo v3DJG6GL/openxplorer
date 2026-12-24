@@ -245,7 +245,7 @@ fn a_resumed_transfer_deletes_no_replaced_file_for_good() {
 }
 
 /// The run of the items `names` of `folders`, stopped as the app is killed
-/// after the first `arrived` of them.
+/// after the first `arrived` of them, every conflict answered Replace.
 fn stopped_after(
     folders: &Folders,
     mode: TransferMode,
@@ -257,6 +257,7 @@ fn stopped_after(
     let uris: Vec<String> = names.iter().map(|name| file_uri(&src.join(name))).collect();
     let run = journals.start(mode, &uris, &dst);
     let context = OperationContext {
+        replaced_files: ReplacedFiles::Overwrite,
         journal: Some(run.journal()),
         ..OperationContext::default()
     };
@@ -264,7 +265,8 @@ fn stopped_after(
         let (into, cancel) = (file_uri(&dst), Cancellation::new());
         let scan = block_on(scan_name_conflicts(mode, &uris[..arrived], &into, &cancel));
         let scan = scan.expect("a plan");
-        let outcome = block_on(run_resolved_transfer(&scan, &[], &context, |_| {}));
+        let answers = vec![Resolution::Replace; scan.conflicts.len()];
+        let outcome = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {}));
         assert!(outcome.expect("a transfer").result.errors.is_empty());
     }
     let crashed = src.join("crashed");
@@ -273,8 +275,12 @@ fn stopped_after(
 }
 
 /// Goes on with `transfer` and `items`: the plan, and what became of it
-/// once every conflict was skipped.
-fn resume(transfer: UnfinishedTransfer, items: &[String]) -> (ConflictScan, TransferOutcome) {
+/// once every conflict got `answer`.
+fn resume(
+    transfer: UnfinishedTransfer,
+    items: &[String],
+    answer: Resolution,
+) -> (ConflictScan, TransferOutcome) {
     let (mode, destination) = (transfer.mode(), transfer.destination().to_owned());
     let run = transfer.resume(items);
     let context = OperationContext {
@@ -289,7 +295,7 @@ fn resume(transfer: UnfinishedTransfer, items: &[String]) -> (ConflictScan, Tran
         &Cancellation::new(),
     ))
     .expect("a plan");
-    let answers = vec![Resolution::Skip; scan.conflicts.len()];
+    let answers = vec![answer; scan.conflicts.len()];
     let outcome = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {}));
     (scan, outcome.expect("a transfer"))
 }
@@ -340,7 +346,7 @@ fn a_resumed_transfer_numbers_what_meets_an_item_it_brought() {
             let transfer = stopped_after(&folders, mode, &items, 1);
             let remaining: Vec<String> = items[1..].iter().map(|name| file_uri(&src.join(name))).collect();
             assert_eq!(first.exists(), mode == TransferMode::Copy, "it arrived");
-            let (scan, outcome) = resume(transfer, &remaining);
+            let (scan, outcome) = resume(transfer, &remaining, Resolution::Skip);
 
             let case = format!("{mode:?} {numbered}: {:?}", outcome.result);
             let asked: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
@@ -408,7 +414,7 @@ fn a_resumed_transfer_never_numbers_an_item_that_had_arrived() {
         let arrived = files();
 
         let items: Vec<String> = names.iter().map(|name| file_uri(&src.join(name))).collect();
-        let (scan, outcome) = resume(transfer, &items);
+        let (scan, outcome) = resume(transfer, &items, Resolution::Skip);
 
         let case = format!("{mode:?} {names:?}: {:?}", outcome.result);
         let incoming: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
@@ -495,7 +501,7 @@ fn a_resumed_move_asks_where_the_first_item_may_not_have_arrived() {
             }
 
             let remaining = [file_uri(&two.join(item))];
-            let (scan, outcome) = resume(transfer, &remaining);
+            let (scan, outcome) = resume(transfer, &remaining, Resolution::Skip);
 
             let case = format!("{killed_at:?} {is_foreign} {met}: {:?}", outcome.result);
             let asked: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
@@ -524,7 +530,7 @@ fn a_resumed_move_numbers_an_item_killed_on_its_way_to_its_number() {
     kill_at(KilledAt::Move, &src.join("crashed"));
     fs::rename(dst.join("plan (2).txt"), src.join(names[1])).unwrap();
 
-    let (scan, outcome) = resume(transfer, &[file_uri(&src.join(names[1]))]);
+    let (scan, outcome) = resume(transfer, &[file_uri(&src.join(names[1]))], Resolution::Skip);
 
     assert!(scan.conflicts.is_empty(), "{:?}", scan.conflicts);
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
@@ -555,10 +561,77 @@ fn a_resumed_copy_tells_folders_apart_that_differ_in_case() {
     fs::write(record, first).unwrap();
 
     let second = [file_uri(&src.join(names[1]))];
-    let (scan, outcome) = resume(transfer, &second);
+    let (scan, outcome) = resume(transfer, &second, Resolution::Skip);
 
     assert_eq!(scan.conflicts.len(), 1, "{:?}", outcome.result);
     assert!(outcome.result.numbered.is_empty(), "{:?}", outcome.result);
     let there = fs::read_dir(dst.join("docs/sub")).unwrap().count();
     assert_eq!(there, 1);
+}
+
+/// The app is killed as an item replaces the one that was there, before or
+/// after that happened. After Resume, Replace does it where it is still to
+/// do, and never takes that item away for the next one of its name, also
+/// where the first one was another name of the old file (a hard link).
+///
+/// parity: OPS-038, XFER-009
+#[test]
+fn a_resumed_move_replaces_an_old_file_only_once() {
+    require_private_trash();
+    for is_link in [false, true] {
+        for (killed_at, is_replaced) in [
+            (KilledAt::Move, false),
+            (KilledAt::Move, true),
+            (KilledAt::ShareMove, false),
+            (KilledAt::ShareMove, true),
+            (KilledAt::ShareAnswer, true),
+        ] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            let names = ["one/plan.txt", "two/plan.txt"];
+            let [one, two] = names.map(|name| src.join(name));
+            let there = dst.join("plan.txt");
+            let write_old = || {
+                if is_link {
+                    fs::hard_link(&one, &there).unwrap();
+                } else {
+                    write(&there, b"old");
+                }
+            };
+            write(&one, b"one");
+            write(&two, b"two");
+            write_old();
+            let transfer = stopped_after(&folders, TransferMode::Move, &names, 1);
+            assert_eq!(fs::read(&there).unwrap(), b"one");
+            kill_at(killed_at, &src.join("crashed"));
+            let mut remaining = vec![file_uri(&two)];
+            if !is_replaced {
+                fs::rename(&there, &one).unwrap();
+                write_old();
+                remaining.insert(0, file_uri(&one));
+            }
+
+            let (scan, outcome) = resume(transfer, &remaining, Resolution::Replace);
+
+            let case = format!("{killed_at:?} {is_replaced} {is_link}: {:?}", outcome.result);
+            // Only where the item there is sure to be the first one: with two
+            // names of one file it always was.
+            let is_numbered = match killed_at {
+                KilledAt::Move => is_replaced || is_link,
+                KilledAt::ShareMove => false,
+                KilledAt::ShareAnswer => true,
+            };
+            let asked = remaining.len() - usize::from(is_numbered);
+            assert_eq!(scan.conflicts.len(), asked, "{case}");
+            assert_eq!(fs::read(&there).unwrap(), b"one", "{case}");
+            assert!(!one.exists(), "{case}");
+            let kept = if is_numbered {
+                dst.join("plan (2).txt")
+            } else {
+                two
+            };
+            assert_eq!(fs::read(kept).unwrap(), b"two", "{case}");
+            assert_eq!(outcome.result.errors.is_empty(), is_numbered, "{case}");
+        }
+    }
 }

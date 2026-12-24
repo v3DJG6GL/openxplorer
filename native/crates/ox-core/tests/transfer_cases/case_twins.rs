@@ -2806,6 +2806,7 @@ fn an_item_whose_move_nobody_confirmed_is_not_replaced() {
             (replace, false, false),
             (replace, false, true),
             (replace, true, false),
+            (replace, true, true),
         ] {
             let first = Path::new("one/plan.txt");
             let mut files = vec![(first, "one"), (second, "two")];
@@ -2875,6 +2876,36 @@ fn an_item_that_never_arrived_is_moved_later() {
             let record = read(&record.unwrap());
             assert!(!record.lines().last().unwrap().starts_with('?'), "{case}");
         }
+    }
+}
+
+/// An item the share cannot rename onto itself, and whose copy failed, did
+/// not arrive: the next one of its name replaces the old file.
+///
+/// parity: XFER-009
+#[test]
+fn an_item_that_could_not_be_moved_is_in_nobodys_way() {
+    let name = Path::new("plan.txt");
+    for is_there in [false, true] {
+        let outside = tempfile::tempdir().unwrap();
+        let [one, two] = ["one", "two"].map(|folder| outside.path().join(folder).join(name));
+        let mut files = vec![(one.as_path(), "one"), (two.as_path(), "two")];
+        if is_there {
+            files.push((name, "old"));
+        }
+        let trouble: Interruption = Box::new(|| TransferError::failed("Connection reset by peer"));
+        let mut run = UnsteadyRun::new(&files, None, Some(trouble));
+
+        let first = run.move_item(&one, ConflictPolicy::Replace).expect("a result");
+        let second = run.move_item(&two, ConflictPolicy::Replace).expect("a result");
+
+        assert_eq!(
+            (first.errors.len(), second.done.len()),
+            (1, 1),
+            "{first:?}, {second:?}"
+        );
+        assert_eq!(read(&run.fixture.destination_folder.join(name)), "two");
+        assert_eq!(read(&one), "one");
     }
 }
 
