@@ -19,6 +19,7 @@ use ox_core::transfer::{
     ItemIdentity, JournalFolder, Node, NodeInfo, Operation, Progress, TransferEngine, TransferError,
     TransferMode, TransferResult, UnstorableAnswer, WriteStream,
 };
+use rustix::io::Errno;
 
 use crate::transfer_support::{
     local::{LocalNode, Provider},
@@ -79,6 +80,12 @@ enum Trouble {
     /// The file of this name takes long, so those handed out after it end
     /// before it.
     Slow(&'static str),
+    /// The server cannot store a name with a `?`, and gives this error
+    /// for each request about one.
+    Refused(Errno),
+    /// The copy of the file of this name leaves a part under another name,
+    /// and each question about it gets no answer.
+    Mangled(&'static str),
 }
 
 /// A destination at `root` that ignores case in names. Nothing is moved
@@ -143,6 +150,18 @@ impl CaseShare {
 
     fn is_inside(&self, path: &Path) -> bool {
         path.starts_with(&self.root)
+    }
+
+    /// The answer to a request about `node`, as [`Trouble::Refused`] says.
+    fn accept(&self, node: &LocalNode) -> Result<(), TransferError> {
+        match self.trouble {
+            Some(Trouble::Refused(errno))
+                if self.is_inside(node.local_path()) && node.name().as_bytes().contains(&b'?') =>
+            {
+                Err(errno.into())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Records the question `kind` about an item on the share.
@@ -223,10 +242,14 @@ impl Provider for CaseShare {
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         self.asked("info", node);
         self.cancel_at("info", node, cancel)?;
+        self.accept(node)?;
         if self.is_inside(node.local_path()) {
             let times = self.times_asked("info", node);
             match self.trouble {
                 Some(Trouble::NoAnswer(name)) if node.name() == name && times == 1 => {
+                    return Err(TransferError::failed("Connection timed out"));
+                }
+                Some(Trouble::Mangled(name)) if node.name() == name => {
                     return Err(TransferError::failed("Connection timed out"));
                 }
                 Some(Trouble::Unlisted(name)) if node.name() == name && times <= 2 => {
@@ -258,6 +281,7 @@ impl Provider for CaseShare {
 
     /// As some servers do, refuses a taken name with a denied permission.
     fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        self.accept(node)?;
         let stored = self.stored(node);
         if stored.local_exists() {
             return Err(TransferError::PermissionDenied("Permission denied".into()));
@@ -283,6 +307,10 @@ impl Provider for CaseShare {
                 let theirs = local::local_path_of(target).with_file_name(name.to_uppercase());
                 write(&theirs, "theirs");
             }
+            Some(Trouble::Mangled(name)) if node.name() == name => {
+                write(&local::local_path_of(target).with_file_name("7TXT~1"), "part");
+                return Err(TransferError::failed("Connection timed out"));
+            }
             Some(Trouble::NumberTaken) if node.name() == "readme" => {
                 write(
                     &local::local_path_of(target).with_file_name("readme (2)"),
@@ -292,6 +320,7 @@ impl Provider for CaseShare {
             _ => {}
         }
         let stored = self.stored_target(node, target);
+        self.accept(&stored)?;
         if !self.is_failing(node) {
             return node.local_copy_file(&stored, cancel, progress);
         }
@@ -326,6 +355,7 @@ impl Provider for CaseShare {
     }
 
     fn create_stream(&self, node: &LocalNode) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.accept(node)?;
         let _step = self.creating.lock().unwrap();
         self.stored(node).local_create_stream()
     }
@@ -1344,6 +1374,114 @@ fn a_part_a_phone_denies_but_lists_is_never_published() {
 
             assert_eq!(ran.asked, ["notes/7.txt", "notes"], "{case:?}: {:?}", ran.result);
             assert!(list(&ran.fixture.destination_folder).is_empty(), "{case:?}");
+            assert_eq!(list(&ran.fixture.source_folder.join("notes")).len(), 20);
+        }
+    }
+}
+
+/// A name the share cannot store concerns that entry alone, whatever the
+/// share answers about it: it is asked about once, with the share's reason,
+/// and everything beside it arrives, in a new folder, a kept-both one and
+/// one that is merged. A move leaves only the refused entries behind.
+///
+/// parity: XFER-002, XFER-003, OPS-047
+#[test]
+fn a_name_the_share_refuses_leaves_only_that_entry_out() {
+    const REFUSED: [&str; 3] = ["What?.txt", "Why?/a.txt", "sub/What?.txt"];
+    const ASKED: [&str; 3] = ["notes/What?.txt", "notes/Why?", "notes/sub/What?.txt"];
+    let answers = [
+        (Errno::INVAL, "The parameter is incorrect."),
+        (Errno::NAMETOOLONG, "The filename or extension is too long."),
+        (Errno::IO, "I/O device error"),
+    ];
+    let cases = [Place::Share, Place::Remote].map(Case::readable);
+    for case in cases.into_iter().flatten().filter(|case| !case.lower_first) {
+        for (errno, reason) in answers {
+            for policy in ConflictPolicy::ALL {
+                let fixture = Fixture::new();
+                let folder = notes(&fixture, |folder| {
+                    fill(folder, &REFUSED.map(|path| (path, "refused")));
+                    fill(folder, &[("sub/fine.txt", "fine")]);
+                });
+                // Skip would leave the whole folder out.
+                let is_there = policy != ConflictPolicy::Skip;
+                if is_there {
+                    fill(&fixture.destination_folder, &[("notes/old.txt", "old")]);
+                }
+                let share = CaseShare {
+                    trouble: Some(Trouble::Refused(errno)),
+                    ..case.share(&fixture)
+                };
+                let asked = Arc::new(Mutex::new(Vec::new()));
+                let log = Arc::clone(&asked);
+                let mut engine = fixture
+                    .engine(Arc::new(share))
+                    .with_copy_workers(case.workers)
+                    .with_move_by_copying_question(|_| true)
+                    .with_failure_question(move |item: &FailedItem| {
+                        log.lock().unwrap().push((item.name.clone(), item.error.clone()));
+                        FailureAnswer::Skip
+                    });
+                let request = if case.moves {
+                    Request::Move(policy)
+                } else {
+                    Request::Copy(policy)
+                };
+                let result = fixture.run(&mut engine, &[&folder], request);
+
+                let context = format!("{case:?}, {errno:?}, {policy:?}: {result:?}");
+                let mut asked = asked.lock().unwrap().clone();
+                asked.sort();
+                let names: Vec<_> = asked.iter().map(|(name, _)| name.as_str()).collect();
+                assert_eq!(names, ASKED, "{context}");
+                assert!(asked.iter().all(|(_, why)| why.contains(reason)), "{asked:?}");
+                let into = match policy {
+                    ConflictPolicy::KeepBoth => "notes - Copy",
+                    _ => "notes",
+                };
+                let mut arrived = vec![("sub/fine.txt", "fine")];
+                if policy == ConflictPolicy::Replace {
+                    arrived.push(("old.txt", "old"));
+                }
+                let there = files_in(&fixture.destination_folder.join(into));
+                assert_eq!(there, listed(&arrived), "{context}");
+                assert!(fixture.leftovers().is_empty(), "{context}");
+                let mut left = REFUSED.map(|path| (path, "refused")).to_vec();
+                if case.moves {
+                    assert_eq!(list(&folder), ["What?.txt", "Why?", "sub"], "{context}");
+                    assert_eq!(list(&folder.join("sub")), ["What?.txt"], "{context}");
+                } else {
+                    left.push(("sub/fine.txt", "fine"));
+                    assert_eq!(files_in(&folder), listed(&left), "{context}");
+                }
+            }
+        }
+    }
+}
+
+/// While the staging folder holds something nobody vouches for, under
+/// whatever name, a name the share gives no answer about is not taken for a
+/// refused one.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn an_unknown_item_beside_an_unanswered_name_stops_the_folder() {
+    for moves in [false, true] {
+        let case = Case {
+            workers: 1,
+            moves,
+            lower_first: false,
+            failing: Some("7.txt"),
+            fails: Fails::MidwayUnsaid,
+            answer: FailureAnswer::Skip,
+            place: Place::Share,
+        };
+        for trouble in [Trouble::NoAnswer("7.txt"), Trouble::Mangled("7.txt")] {
+            let ran = case.run_with(Some(trouble), CopyOptions::default(), |_| {});
+
+            let context = format!("{case:?}, {trouble:?}: {:?}", ran.result);
+            assert_eq!(ran.asked.last().unwrap(), "notes", "{context}");
+            assert!(list(&ran.fixture.destination_folder).is_empty(), "{context}");
             assert_eq!(list(&ran.fixture.source_folder.join("notes")).len(), 20);
         }
     }

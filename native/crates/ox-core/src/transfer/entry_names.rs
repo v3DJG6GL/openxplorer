@@ -104,13 +104,19 @@ impl EntryNames {
             .contains(key)
     }
 
+    /// Whether the staging folder, which lists `listed` items, holds no more
+    /// than this copy stored there.
+    pub(crate) fn are_all(&self, listed: usize) -> bool {
+        listed <= self.stored
+    }
+
     /// Whether the name just refused can only be taken by an entry of this
     /// copy, when the staging folder lists `listed` items: it holds no more
     /// than this copy stored there, and, so that this ends whatever the
     /// destination answers, enough of them to have taken every name refused
     /// for this entry.
     pub(crate) fn is_taken_by_an_entry(&self, listed: usize) -> bool {
-        listed <= self.stored && self.refused < listed
+        self.are_all(listed) && self.refused < listed
     }
 
     /// Avoids `name`, which the destination refused as taken.
