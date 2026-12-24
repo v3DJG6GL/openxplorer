@@ -5071,6 +5071,18 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "Małe elementy także pokazują podgląd. Po wyłączeniu pokazują tam ikony typu, jak w systemie Windows; średnie i większe ikony nadal pokazują miniatury."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space in the enlarged preview"
+msgstr "Spacja w powiększonym podglądzie"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr "Spacja pokazuje nad oknem element, który ma fokus: obrazy, filmy, tekst, kod, tabele, czcionki, pliki PDF i archiwa. Zamyka go klawisz Esc, a także spacja, o ile poniżej nie ustawiono inaczej; klawisze strzałek przechodzą do następnego elementu. Po wyłączeniu spacja tylko zaznacza, jak w systemie Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
+msgstr "Okienko podglądu, a także okienko szczegółów, gdy pokazuje pełny podgląd, wyświetlają listę folderów i plików w archiwum ZIP lub innym; kliknięcie folderu otwiera go na miejscu. Po wyłączeniu, jak w systemie Windows, nie pokazują podglądu archiwum."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Sort folder shortcuts with folders"
 msgstr "Sortuj skróty do folderów razem z folderami"
 
@@ -8398,18 +8410,6 @@ msgstr "Źródło"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Source"
 msgstr "Tekst źródłowy"
-
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Space in the enlarged preview"
-msgstr "Spacja w powiększonym podglądzie"
-
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
-msgstr "Spacja pokazuje nad oknem element, który ma fokus: obrazy, filmy, tekst, kod, tabele, czcionki, pliki PDF i archiwa. Zamyka go klawisz Esc, a także spacja, o ile poniżej nie ustawiono inaczej; klawisze strzałek przechodzą do następnego elementu. Po wyłączeniu spacja tylko zaznacza, jak w systemie Windows."
-
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
-msgstr "Okienko podglądu, a także okienko szczegółów, gdy pokazuje pełny podgląd, wyświetlają listę folderów i plików w archiwum ZIP lub innym; kliknięcie folderu otwiera go na miejscu. Po wyłączeniu, jak w systemie Windows, nie pokazują podglądu archiwum."
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "Space free: {size}"
