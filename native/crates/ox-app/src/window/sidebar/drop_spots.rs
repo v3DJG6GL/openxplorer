@@ -155,7 +155,7 @@ impl Sidebar {
         Some(self.pin_after(index))
     }
 
-    /// Where a drag that only moves a Quick access pin goes at `y`
+    /// Where a drag that only pins, or moves a Quick access pin, goes at `y`
     /// (SIDE-008): between pins, from anywhere on a pinned row, before it
     /// on its top half and after it on its bottom half, as it goes into
     /// no folder; on the "Pin to Quick access" row and Gallery's edge as

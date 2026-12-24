@@ -52,6 +52,7 @@ impl DropSpot {
             DropSpot::Sidebar(SidebarDropSpot::Volume { id, .. }) => DropDestination::Volume(id.clone()),
             DropSpot::Sidebar(SidebarDropSpot::Pin { before, .. }) => DropDestination::QuickAccess {
                 before: before.clone(),
+                pin_only: drags_pin_only(),
             },
             DropSpot::Crumb(folder) | DropSpot::Tab { folder, .. } | DropSpot::TreeFolder { folder, .. } => {
                 DropDestination::for_folder(folder.clone())
@@ -69,7 +70,7 @@ impl BrowserWindow {
         if self.check_idle().is_err() {
             return None;
         }
-        // A pin that may not leave the app only moves among the pins
+        // A location that may not leave the app only goes between the pins
         // (SIDE-008): no folder, tab or Recycle Bin takes it.
         if drags_pin_only() {
             return match zone {

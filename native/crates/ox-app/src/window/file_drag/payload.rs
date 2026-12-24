@@ -80,7 +80,8 @@ pub(crate) struct DragPayload {
 
 /// Whether the location `uri` may leave the app by a drag: a local or
 /// SMB location that is not a whole server (`file_uri`). A share root may:
-/// it is a reference to pin.
+/// it is a reference to pin. A server and any other network location is
+/// dragged only to Quick access ([`DragPayload::own_only`]).
 pub(crate) fn is_draggable_location(uri: &str) -> bool {
     let is_file_location = uri.starts_with("file:") || is_smb_location(uri);
     is_file_location && !is_smb_server(uri)
@@ -199,11 +200,11 @@ impl DragPayload {
     }
 
     /// A drag of `uris` that offers only their own addresses, for this
-    /// app: a Quick access pin whose location may not leave the app (a
-    /// WebDAV, SFTP, FTP or other network folder, SIDE-008), or items
-    /// inside a ZIP, whose copies come from separate content. Nothing is
-    /// looked up, so the drag never contacts a server, and other apps get
-    /// nothing from it.
+    /// app: a location to pin, or a Quick access pin, that may not leave
+    /// the app (a whole SMB server, or a WebDAV, SFTP, FTP or other
+    /// network folder, DND-014, SIDE-008), or items inside a ZIP, whose
+    /// copies come from separate content. Nothing is looked up, so the
+    /// drag never contacts a server, and other apps get nothing from it.
     pub(crate) fn own_only(uris: Vec<String>) -> Self {
         Self {
             uris,

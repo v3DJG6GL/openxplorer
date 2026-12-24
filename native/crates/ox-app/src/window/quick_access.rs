@@ -8,9 +8,11 @@
 //! go where they were dropped (DND-014); and "Unpin from Quick access"
 //! removes only the pin (a standard folder's pin is hidden), with the
 //! Python app's messages. A dropped item that is not pinned yet must be a
-//! folder or a share, which GIO confirms off the main thread. The pins are
-//! saved off the main thread through the Python app's own settings file
-//! and lock; no file is moved or deleted. One pin request runs at a time.
+//! folder or a share, which GIO confirms off the main thread; a server or
+//! network folder of the app's own pin-only drag is pinned as the "…"
+//! menu pins it, without GIO. The pins are saved off the main thread
+//! through the Python app's own settings file and lock; no file is moved
+//! or deleted. One pin request runs at a time.
 
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
@@ -35,10 +37,11 @@ const FOLDERS_ONLY: &str =
 
 /// The folders a drop on Quick access pins: local and SMB locations,
 /// canonical, in order and without duplicates. A share may be pinned
-/// whole; a server may not. A pin Quick access already `shown` is moved
-/// whatever its location, a WebDAV, SFTP or FTP folder too, as Windows
-/// 11 reorders every pin (SIDE-008), and keeps the address it is saved
-/// under.
+/// whole; a server may not, nor any other network folder: only the app's
+/// own drag brings those ([`BrowserWindow::pin_offered`]). A pin Quick
+/// access already `shown` is moved whatever its location, a WebDAV, SFTP
+/// or FTP folder too, as Windows 11 reorders every pin (SIDE-008), and
+/// keeps the address it is saved under.
 ///
 /// # Errors
 ///
@@ -90,7 +93,7 @@ impl BrowserWindow {
         // Without a label the pin is named after the folder
         // (`label or entry['name']` in Python).
         match pin_target(entry, None) {
-            Ok(target) => self.pin(target.uri, target.label),
+            Ok(target) => self.pin(target.uri, target.label, None),
             Err(EntryError::NotPinnable) => self.show_message(ox_core::i18n::gettext_static(FOLDERS_ONLY)),
             Err(error) => self.show_message(&error.to_string()),
         }
@@ -125,14 +128,14 @@ impl BrowserWindow {
             return;
         };
         let label = self.imp().locations.borrow().title_for(&uri);
-        self.pin(uri, label);
+        self.pin(uri, label, None);
     }
 
     /// Pins the location `uri` to Quick access, named as the window names
     /// it: a drive's Pin to Quick access.
     pub(super) fn pin_location(&self, uri: &str) {
         let label = self.imp().locations.borrow().title_for(uri);
-        self.pin(uri.to_owned(), label);
+        self.pin(uri.to_owned(), label, None);
     }
 
     /// Whether `uri` is pinned to Quick access.
@@ -143,9 +146,10 @@ impl BrowserWindow {
             .any(|place| same_location(&place.uri, uri))
     }
 
-    /// Adds a Quick access pin; as in Windows Explorer, only a failure
-    /// is shown, and a folder pinned already stays as it is.
-    fn pin(&self, uri: String, label: String) {
+    /// Adds a Quick access pin before the pin at `before`, or at the end;
+    /// as in Windows Explorer, only a failure is shown, and a folder pinned
+    /// already stays as it is.
+    fn pin(&self, uri: String, label: String, before: Option<String>) {
         let quick_access = self.places().quick_access;
         if quick_access.iter().any(|place| same_location(&place.uri, &uri)) {
             return;
@@ -153,16 +157,14 @@ impl BrowserWindow {
         if !self.start_pinning() {
             return;
         }
-        // Saved with the order the pane shows, so the pin goes after the
-        // last one, as in Windows 11; without it, the standard folders the
-        // order did not name yet went after the new pin.
+        // Saved with the order the pane shows, so a pin at the end goes
+        // after the last one, as in Windows 11; without it, the standard
+        // folders the order did not name yet went after the new pin.
         let shown_order: Vec<String> = quick_access.into_iter().map(|place| place.uri).collect();
         let change: Change = Box::new(move |settings| {
             let request = BookmarkRequest::new(uri, label);
-            // Not dropped on a row, so the pin goes at the end.
-            let drop_target: Option<&str> = None;
             settings
-                .pin_many(&[request], drop_target, Some(&shown_order))
+                .pin_many(&[request], before.as_deref(), Some(&shown_order))
                 .map(|_pins| ())
         });
         self.context().change_settings(
@@ -202,6 +204,26 @@ impl BrowserWindow {
             }
         ));
         Ok(())
+    }
+
+    /// Takes the location at `uris` of the app's own pin-only drag
+    /// (SIDE-008), dropped before the pin at `before`, or at the end: a
+    /// pin moves there, and a server or network folder that is not pinned
+    /// yet is pinned there as [`Self::pin_location`] pins it, without GIO,
+    /// as the app itself offered it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::pin_dropped`], for a pin.
+    pub(super) fn pin_offered(&self, uris: &[String], before: Option<String>) -> Result<(), DropRefusal> {
+        match uris {
+            [uri] if !self.is_pinned(uri) => {
+                let label = self.imp().locations.borrow().title_for(uri);
+                self.pin(uri.clone(), label, before);
+                Ok(())
+            }
+            _ => self.pin_dropped(uris, before),
+        }
     }
 
     /// Verifies the dropped `uris` off the main thread, then saves them as
@@ -295,8 +317,9 @@ mod tests {
             .collect()
     }
 
-    /// A pin Quick access shows is moved whatever its location; a WebDAV,
-    /// SFTP or FTP folder dropped from elsewhere is still not pinned.
+    /// A pin Quick access shows is moved whatever its location; a server,
+    /// or a WebDAV, SFTP or FTP folder, that the app's own pin-only drag
+    /// did not offer is not pinned.
     ///
     /// parity: SIDE-008, HOME-037
     #[test]
@@ -316,6 +339,7 @@ mod tests {
             "davs://cloud.example/remote.php/dav/files/demo/Other",
             "sftp://nas.example/srv/media",
             "ftp://nas.example/pub",
+            "smb://nas/",
         ] {
             assert_eq!(
                 pinnable_uris(&[new.to_owned()], &shown),

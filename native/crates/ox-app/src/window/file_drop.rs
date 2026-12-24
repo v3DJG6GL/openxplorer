@@ -87,6 +87,8 @@ pub(crate) enum DropDestination {
     QuickAccess {
         /// The pin the new pins go before.
         before: Option<String>,
+        /// Whether the app's own pin-only drag brings them (SIDE-008).
+        pin_only: bool,
     },
     /// Given to this program to open (DND-026).
     Program(ProgramTarget),
@@ -498,7 +500,11 @@ impl BrowserWindow {
             DropDestination::Folder(folder) => self.drop_into_folder(uris, folder, action),
             // `deliver_drop` mounts the volume and sends its root instead.
             DropDestination::Volume(_) => Err(DropRefusal::NoDestination),
-            DropDestination::QuickAccess { before } => self.pin_dropped(uris, before),
+            DropDestination::QuickAccess {
+                before,
+                pin_only: true,
+            } => self.pin_offered(uris, before),
+            DropDestination::QuickAccess { before, .. } => self.pin_dropped(uris, before),
             DropDestination::Program(program) => {
                 let items = dropped_uris(uris)?;
                 self.open_with_program(program, items);

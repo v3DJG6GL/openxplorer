@@ -111,8 +111,8 @@ impl BrowserWindow {
         x: f64,
         y: f64,
     ) -> gdk::DragAction {
-        // A Quick access pin dragged only to move it goes nowhere but
-        // between pins (SIDE-008): it activates no pane, opens no
+        // A location dragged only to pin it or to move its pin goes
+        // nowhere but between pins (SIDE-008): it activates no pane, opens no
         // subfolder menu, expands no folder and explains nothing.
         let pin_only = drags_pin_only();
         if zone == DropZone::FolderView && !pin_only {

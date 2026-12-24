@@ -152,8 +152,8 @@ impl Sidebar {
     /// expands, as Windows Explorer's navigation pane expands a collapsed
     /// node under a drag. Nothing in the sidebar opens in the folder view.
     pub(in crate::window) fn expand_after_drag_hover(&self, y: Option<f64>) {
-        // A pin dragged only to move it (SIDE-008) has nothing to go
-        // into in This PC or Network: only Quick access opens for it.
+        // A location dragged only to Quick access (SIDE-008) has nothing
+        // to go into in This PC or Network: only Quick access opens for it.
         let section = y
             .and_then(|y| self.collapsed_head_at(y))
             .filter(|section| !drags_pin_only() || *section == Section::QuickAccess);

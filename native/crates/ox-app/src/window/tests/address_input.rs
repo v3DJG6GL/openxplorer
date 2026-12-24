@@ -66,7 +66,7 @@ fn crumb_target(crumb: &gtk::Button) -> String {
 
 /// Shows `uri` in the active tab's frame without listing it, as a tab on
 /// a share the test cannot reach would show it.
-fn show_unlisted(test: &TestWindow, uri: &str) {
+pub(super) fn show_unlisted(test: &TestWindow, uri: &str) {
     {
         let mut session = test.window.imp().session.borrow_mut();
         let tab = session.active_mut().expect("one tab");

@@ -154,7 +154,7 @@ fn sidebar_folders_take_drops_and_quick_access_pins_only_between_pins() {
     );
     let pin_spot = above_documents.map(|spot| spot.destination());
     assert!(
-        matches!(&pin_spot, Some(DropDestination::QuickAccess { before: Some(before) }) if before.ends_with("/Documents")),
+        matches!(&pin_spot, Some(DropDestination::QuickAccess { before: Some(before), .. }) if before.ends_with("/Documents")),
         "{pin_spot:?}"
     );
     assert_eq!(line, Some("drop-before"));
@@ -248,7 +248,7 @@ fn a_drop_on_a_pinned_folder_goes_into_it_and_between_pins_pins() {
     test.window.unpin(&fixture.uri_of("Drop shelf"));
 
     assert!(
-        matches!(&between, Some(DropDestination::QuickAccess { before: Some(before) }) if *before == fixture.uri_of("Drop shelf")),
+        matches!(&between, Some(DropDestination::QuickAccess { before: Some(before), .. }) if *before == fixture.uri_of("Drop shelf")),
         "{between:?}"
     );
     assert!(copied && pinned);
@@ -333,7 +333,10 @@ fn a_drop_on_an_unmounted_drive_mounts_it_first() {
 fn folders_dropped_on_quick_access_are_pinned_and_files_are_not() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let destination = Some(DropDestination::QuickAccess { before: None });
+    let destination = Some(DropDestination::QuickAccess {
+        before: None,
+        pin_only: false,
+    });
 
     let folder_taken = test
         .window
@@ -746,7 +749,13 @@ fn a_folder_dropped_on_the_pin_row_of_an_empty_quick_access_is_pinned() {
 
     let spot = test.window.sidebar_spot(sidebar.middle_of("Pin to Quick access"));
     let destination = spot.map(|spot| spot.destination());
-    assert_eq!(destination, Some(DropDestination::QuickAccess { before: None }));
+    assert_eq!(
+        destination,
+        Some(DropDestination::QuickAccess {
+            before: None,
+            pin_only: false
+        })
+    );
     let taken = test
         .window
         .complete_drop(&[fixture.uri()], destination, DropAction::Copy);

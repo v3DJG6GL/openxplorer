@@ -428,7 +428,10 @@ mod tests {
         assert_eq!(
             label_verb(
                 DropAction::Copy,
-                &DropDestination::QuickAccess { before: None },
+                &DropDestination::QuickAccess {
+                    before: None,
+                    pin_only: false
+                },
                 &items()
             ),
             None,

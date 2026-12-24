@@ -14,10 +14,11 @@ use ox_core::settings::{
     Settings,
 };
 
+use super::address_input::show_unlisted;
 use super::drag_escape::drag_and_release;
 use super::file_ops_support::{is_enabled, open_dialog, wait_for_no_dialog};
 use super::right_drag::{item_on_screen, HOLD, PROBE};
-use super::support::middle_click_at;
+use super::support::{middle_click_at, middle_of};
 use crate::icons::{Art, ArtImage, Icon};
 use crate::locations::Page;
 use crate::test_support::harness::{
@@ -545,6 +546,127 @@ fn a_webdav_pin_dragged_by_the_pointer_moves_and_goes_into_no_folder() {
     let shown = positions(&test, &["Scans", "Alpha"]);
     assert!(shown[0] < shown[1], "the pins stayed where they were");
     pointer.move_to(720, 500);
+}
+
+/// The last crumb's middle in the address bar's coordinates.
+fn last_crumb_point(test: &TestWindow) -> (f64, f64) {
+    let bar = test.window.address_bar();
+    let crumb = bar.crumb_buttons().pop().expect("the location's crumb");
+    middle_of(&crumb, bar)
+}
+
+/// Shows the network location `uri` without listing it, and drags its
+/// crumb with the real pointer onto the upper half of the pin `onto`.
+fn drag_crumb_before_pin(pointer: &mut Pointer, test: &TestWindow, uri: &str, onto: &str) {
+    show_unlisted(test, uri);
+    wait_for_frames(&test.window, 3);
+    let (x, y) = last_crumb_point(test);
+    let content = test.window.crumb_drag_content_at(x, y);
+    let formats = content.expect("the crumb can be dragged").formats();
+    assert!(!formats.contains_type(gdk::FileList::static_type()), "{formats}");
+    assert!(
+        formats.mime_types().is_empty(),
+        "nothing for other apps: {formats}"
+    );
+    test.window.end_file_drag();
+
+    let from = screen_point(pointer, test.window.address_bar(), (x, y), PROBE);
+    let sidebar = test.window.sidebar();
+    let row = (60.0, sidebar.middle_of(onto) - 3.0);
+    let to = screen_point(pointer, sidebar.list(), row, PROBE);
+    drag_and_release(pointer, test, from, to, None);
+}
+
+/// The saved Quick access pins in order, address and label.
+fn saved_pins(test: &TestWindow, uris: &[&str]) -> Vec<(String, String)> {
+    let saved = test.context.settings_data();
+    let pin_of = |uri: &String| saved.pins.iter().find(|pin| pin.uri == *uri);
+    saved
+        .quick_order
+        .iter()
+        .filter(|uri| uris.contains(&uri.as_str()))
+        .filter_map(pin_of)
+        .map(|pin| (pin.uri.clone(), pin.label.clone()))
+        .collect()
+}
+
+/// The crumb of a whole SMB server dragged with the real pointer between
+/// two pins is pinned there once, with the address and label "…" > Pin to
+/// Quick access gives it; dragged again, its pin moves. The host does not
+/// resolve, and nothing asks it.
+///
+/// parity: DND-014, SIDE-008
+#[gtk::test]
+fn a_server_crumb_dragged_to_quick_access_pins_the_server_there_once() {
+    const NAS: &str = "smb://nas/";
+    let fixture = Fixture::standard();
+    for name in ["Alpha", "Beta"] {
+        fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
+    seed_pins(&test, &[(&alpha, "Alpha"), (&beta, "Beta")]);
+    let pin = |uri: &str, label: &str| (uri.to_owned(), label.to_owned());
+    let nas = pin(NAS, &test.window.imp().locations.borrow().title_for(NAS));
+    assert_eq!(nas.1, "\\\\nas");
+    let order = || saved_pins(&test, &[NAS, &alpha, &beta]);
+
+    drag_crumb_before_pin(&mut pointer, &test, NAS, "Beta");
+    wait_until("the server between the pins", || {
+        order() == [pin(&alpha, "Alpha"), nas.clone(), pin(&beta, "Beta")]
+    });
+    wait_until("the request to end", || !test.window.imp().pinning.get());
+    wait_for_row(&test, &nas.1);
+
+    drag_crumb_before_pin(&mut pointer, &test, NAS, "Alpha");
+    wait_until("the server's pin before Alpha", || {
+        order() == [nas.clone(), pin(&alpha, "Alpha"), pin(&beta, "Beta")]
+    });
+    assert_eq!(test.context.settings_data().pins.len(), 3, "no second pin");
+    pointer.move_to(720, 500);
+}
+
+/// The crumb of an SFTP folder is pinned by a drag to Quick access too,
+/// without GIO asking its server, which would refuse the pin.
+///
+/// parity: DND-014, SIDE-008
+#[gtk::test]
+fn an_sftp_crumb_dragged_to_quick_access_pins_its_folder() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Alpha")).expect("fixture folder");
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let alpha = fixture.uri_of("Alpha");
+    seed_pins(&test, &[(&alpha, "Alpha")]);
+
+    drag_crumb_before_pin(&mut pointer, &test, MEDIA, "Alpha");
+
+    let expected = [(MEDIA, "media"), (alpha.as_str(), "Alpha")];
+    let expected = expected.map(|(uri, label)| (uri.to_owned(), label.to_owned()));
+    wait_until("the folder before Alpha", || {
+        saved_pins(&test, &[MEDIA, &alpha]) == expected
+    });
+    pointer.move_to(720, 500);
+}
+
+/// The crumb of a page and of the Recycle Bin drags nothing.
+///
+/// parity: DND-001, DND-014
+#[gtk::test]
+fn the_crumb_of_a_page_drags_nothing() {
+    let test = TestWindow::open(Page::Network.uri());
+    for page in [Page::ThisPc.uri(), Page::Network.uri(), TRASH_URI] {
+        show_unlisted(&test, page);
+        wait_for_frames(&test.window, 3);
+        let (x, y) = last_crumb_point(&test);
+        let target = test.window.address_bar().crumb_location_at(x, y);
+        assert_eq!(target.as_deref(), Some(page));
+        assert!(
+            test.window.crumb_drag_content_at(x, y).is_none(),
+            "{page} is no folder to drag"
+        );
+    }
 }
 
 /// A window that closes while a pin is dragged out of it leaves no
