@@ -2,7 +2,9 @@
 //! Display styles: dates, per-folder styles, Folder Options,
 //! groups and folders that expand in place.
 
+use std::cell::Cell;
 use std::fs;
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use ox_core::settings::{ColumnWidths, PreferencesUpdate, Settings};
@@ -134,6 +136,36 @@ fn each_folder_keeps_its_own_style_when_asked() {
         ColumnWidths::from_values(&pane.details().widths_to_save()).name,
         None
     );
+}
+
+/// Resetting the column widths keeps a view chosen a moment ago, also one
+/// still being saved; here the save waits until the test lets it go.
+///
+/// parity: VIEW-020
+#[gtk::test]
+fn resetting_the_widths_keeps_a_view_not_saved_yet() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let (let_go, held_up) = std::sync::mpsc::channel::<()>();
+    test.context.remember_change(Box::new(move |_| {
+        // The error of a test that ended lets the save go too.
+        let _ = held_up.recv();
+        Ok(())
+    }));
+    test.activate("view", Some("tiles"));
+    test.window.reset_layout();
+    let_go.send(()).expect("the save waits");
+    let finished = Rc::new(Cell::new(false));
+    let heard = Rc::clone(&finished);
+    test.context
+        .change_settings(Box::new(|_| Ok(())), move |_| heard.set(true));
+    wait_until("every change to finish", || finished.get());
+    let saved = Settings::open(test.settings_directory())
+        .data()
+        .preferences
+        .view_for(&fixture.uri());
+    assert_eq!(saved.mode, "tiles");
+    assert_eq!(saved.column_widths, Some(ColumnWidths::default()));
 }
 
 /// With each folder keeping its own view: the folder shown sorted by size,
