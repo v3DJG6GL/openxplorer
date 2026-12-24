@@ -13500,7 +13500,7 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/unfinished.rs
-msgid "{item} (“{name}” before it was replaced)"
+msgid "{item} (“{name}” before it was replaced; it may no longer be there)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -14164,6 +14164,11 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/commit.rs
 msgid "Filesystem roots cannot be replaced."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/commit.rs
+msgid "Replacement completed, but the prior file may remain at {uri}. {cleanup_error}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

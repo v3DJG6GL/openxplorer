@@ -108,8 +108,9 @@ impl UnfinishedMarks {
 
     /// [`Self::collect_leftovers`] without the staging items in
     /// `journalled`, which the question about an unfinished copy covers, and
-    /// with those of `moved_aside` that are still there: a merge leaves them
-    /// in a folder no mark names.
+    /// with those of `moved_aside` that are not certainly gone: a merge
+    /// leaves them in a folder no mark names, and a share that is not
+    /// connected after a restart cannot say.
     ///
     /// # Errors
     ///
@@ -132,7 +133,11 @@ impl UnfinishedMarks {
                 let item = gio::File::for_uri(uri);
                 !known.iter().any(|known| known.equal(&item))
             });
-            leftovers.extend(backups.into_iter().filter(|uri| GioNode::new(uri).exists(None)));
+            let is_gone = |uri: &String| {
+                let query = GioNode::new(uri).info(None);
+                query.is_err_and(|error| error.is_not_found())
+            };
+            leftovers.extend(backups.into_iter().filter(|uri| !is_gone(uri)));
             Ok(leftovers)
         })
         .await
@@ -344,7 +349,7 @@ pub fn leftovers_message(leftovers: &[String], moved_aside: &[MovedAside]) -> St
             return shown;
         };
         crate::i18n::format_message(
-            "{item} (“{name}” before it was replaced)",
+            "{item} (“{name}” before it was replaced; it may no longer be there)",
             &[
                 ("item", &shown),
                 ("name", &GioNode::new(&old.original).display_name()),
@@ -391,7 +396,8 @@ mod tests {
     use super::*;
 
     /// A merge leaves the old file it was replacing in a folder below the
-    /// destination: it is found, once, and named, unless it is gone.
+    /// destination: it is found, once, and named, unless it is gone. One on
+    /// a share that is not connected is named too.
     ///
     /// parity: OPS-038, XFER-010
     #[test]
@@ -418,16 +424,22 @@ mod tests {
         let target = gio::File::for_path(temp.path().join("target")).uri();
         fs::write(marks.folder.join("0123456789abcdef"), target.as_bytes()).expect("a crashed run's mark");
 
-        let moved_aside = vec![there.clone(), gone, top.clone()];
+        let share = "smb://office-nas.example/projects/Docs";
+        let unknown = MovedAside {
+            backup: format!("{share}/.winspace-replaced-{}.backup", "d".repeat(32)),
+            original: format!("{share}/plan%201.txt"),
+        };
+
+        let moved_aside = vec![there.clone(), gone, top.clone(), unknown.clone()];
         let found = glib::MainContext::new()
             .block_on(marks.collect_leftovers_besides(Vec::new(), moved_aside.clone()))
             .expect("the leftovers");
 
-        assert_eq!(found, [there.backup, top.backup]);
+        assert_eq!(found, [there.backup, top.backup, unknown.backup]);
         let message = leftovers_message(&found, &moved_aside);
         assert_eq!(
-            message.matches("(“plan 1.txt” before it was replaced)").count(),
-            2,
+            message.matches("(“plan 1.txt” before it was replaced; ").count(),
+            3,
             "{message}"
         );
     }

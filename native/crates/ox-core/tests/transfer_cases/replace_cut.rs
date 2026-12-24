@@ -251,6 +251,11 @@ impl Provider for Remote {
         self.check_same_place(node, target)?;
         let (node, target) = (self.stored(node), self.target(node, target));
         self.check_not_in_use(&node)?;
+        if self.place == Place::Share && self.answer().is_err() {
+            // GVfs takes a name it cannot ask about for a free one, and
+            // libsmbclient then deletes what is there.
+            return self.change(&mut [&mut || node.local_replace_native(&target, cancel)]);
+        }
         self.change(&mut [&mut || node.local_move_native(&target, cancel)])
     }
 
@@ -473,7 +478,8 @@ impl Scene {
             .filter(|word| word.starts_with("file://"))
             .map(|uri| local_path(uri.trim_end_matches(['.', ','])))
             .collect();
-        let is_conditional = told.contains("If the file is missing there, look for it at");
+        let is_conditional = told.contains("If the file is missing there, look for it at")
+            || told.contains("the prior file may remain at");
         for path in &named {
             // The staging that could not be removed is told as it was before.
             let is_cleanup = result
@@ -636,10 +642,11 @@ fn a_connection_that_is_back_at_once_settles_the_replace() {
 /// parity: XFER-010
 #[test]
 fn an_installation_without_an_answer_counts() {
-    for place in [Place::Share, Place::Server] {
-        // After the staging, the copy and the rename aside.
+    // After the copy and the rename aside; a server's staging folder comes
+    // first.
+    for (place, at) in [(Place::Share, 2), (Place::Server, 3)] {
         let trouble = Trouble {
-            at: 3,
+            at,
             cut: Cut::After,
             outage: 0,
         };
@@ -648,6 +655,29 @@ fn an_installation_without_an_answer_counts() {
         assert!(result.errors.is_empty(), "{place:?}: {result:?}");
         assert_eq!(read(&scene.into.join("plan.txt")), "new plan.txt", "{place:?}");
         assert!(scene.engine_files().is_empty(), "{place:?}: {result:?}");
+    }
+}
+
+/// The new file got its name, but the answer was lost, and the connection
+/// is back only while the old file could be put back: a share would delete
+/// the new one for it, which a move has no other copy of.
+///
+/// parity: XFER-010, XFER-026
+#[test]
+fn a_share_that_comes_back_later_keeps_the_moved_file() {
+    for item in items(Place::Share) {
+        for at in 0..changes(Place::Share, item, Way::Move) {
+            for outage in 1..=6 {
+                let trouble = Trouble {
+                    at,
+                    cut: Cut::After,
+                    outage,
+                };
+                let scene = Scene::new(Place::Share, item, Way::Move, &[trouble]);
+                let result = scene.run().expect("no kill");
+                scene.check(&result, &format!("{item:?} {trouble:?}: {result:?}"));
+            }
+        }
     }
 }
 

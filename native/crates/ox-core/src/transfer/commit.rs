@@ -388,8 +388,15 @@ impl Replacement<'_> {
         if let Err(install_error) = rename(source, destination, is_staged) {
             // The new file may be there although the answer never came.
             if install_error.is_not_found() || verify_installation(source, destination).is_err() {
-                restore_backup(backup, destination)?;
-                return Err(install_error);
+                // Only while the new file is known to be where it was: a
+                // share can delete it for the old one (`SMBC_rename_ctx`).
+                if install_error.is_not_found() || source.info(None).is_ok() {
+                    restore_backup(backup, destination)?;
+                    return Err(install_error);
+                }
+                if verify_installation(source, destination).is_err() {
+                    return Err(interrupted(destination, backup, &install_error));
+                }
             }
         }
         Ok(Some(reserved))
@@ -445,7 +452,15 @@ fn discard_backup(source: &dyn Node, destination: &dyn Node, backup: &dyn Node) 
     match backup.info(None) {
         // It went, but the answer never came.
         Err(query) if already_removed(backup, &query) => return Ok(()),
-        Err(_) => return Err(interrupted(destination, backup, &cleanup_error)),
+        Err(_) => {
+            return Err(TransferError::RecoveryRequired(crate::i18n::format_message(
+                "Replacement completed, but the prior file may remain at {uri}. {cleanup_error}",
+                &[
+                    ("uri", &backup.uri()),
+                    ("cleanup_error", &cleanup_error.to_string()),
+                ],
+            )))
+        }
         Ok(_) if !destination.is_on_share() => {}
         Ok(_) => {
             // A connection that broke is there again.
@@ -459,7 +474,11 @@ fn discard_backup(source: &dyn Node, destination: &dyn Node, backup: &dyn Node) 
                     &[("error", &refusal.to_string())],
                 )));
             }
-            if is_back && move_back(source, destination).is_err() || destination.info(None).is_err() {
+            // The old file may have its name although the answer never came:
+            // the new one must not replace it then.
+            let is_undone =
+                is_back && (backup.info(None).is_err() || move_back(source, destination).is_err());
+            if is_undone || destination.info(None).is_err() {
                 return Err(interrupted(destination, backup, &refusal));
             }
         }

@@ -216,6 +216,8 @@ impl BrowserWindow {
                 return Err(ox_core::system_error::message_of(&error));
             }
         };
+        // A message can name an item in the private folder as the only copy.
+        let mut is_named = false;
         let moved = uris.is_empty()
             || self
                 .move_extracted_items(
@@ -227,8 +229,13 @@ impl BrowserWindow {
                     &archive.uri,
                 )
                 .await
-                .is_some_and(|outcome| !outcome.result.cancelled);
-        self.discard_private_folder(staging).await;
+                .is_some_and(|outcome| {
+                    is_named = !outcome.result.recovery.is_empty();
+                    !outcome.result.cancelled
+                });
+        if !is_named {
+            self.discard_private_folder(staging).await;
+        }
         Ok(moved.then_some(target))
     }
 
