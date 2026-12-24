@@ -2345,8 +2345,6 @@ impl PreferencesUpdate {
                 "Preferences must be an object.",
             )));
         };
-        let with_newer_settings = windows_mode::with_newer_settings(values);
-        let values = with_newer_settings.as_ref().unwrap_or(values);
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
         Ok(Self {
