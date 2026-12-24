@@ -536,7 +536,7 @@ impl DetailsView {
     /// ([`super::unresized`]); a column whose cells draw something else
     /// than their text measures it in [`Self::content_width`].
     pub(crate) fn content_widths(&self, column: SortColumn) -> Vec<i32> {
-        let Some(model) = self.column_view().model() else {
+        let Some(model) = self.row_model().items() else {
             return Vec::new();
         };
         let measure = self.cell_measure();
@@ -751,7 +751,7 @@ mod tests {
         }
         model.set_store(Some(&store));
         let view = DetailsView::new(&model, &CellOwners::new());
-        view.column_view().set_model(Some(model.selection()));
+        view.set_model(Some(model.selection()));
         (view, model)
     }
 
@@ -814,6 +814,8 @@ mod tests {
     fn titles_fit_and_nudge_their_columns() {
         let long_name = "A rather long file name that needs a wide column.txt";
         let (view, _model) = view_of(&["a.txt", long_name]);
+        // As a folder that was opened: Size starts at its default width.
+        view.apply_column_widths(None);
         let titles = view.titles();
         assert!(titles.iter().all(|(_, title)| title.is_focusable()));
         let name = view.column(SortColumn::Name).expect("a Name column");
