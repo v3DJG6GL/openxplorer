@@ -20,7 +20,7 @@ use std::path::Path;
 
 use ox_core::location::ItemKind;
 use ox_core::ops::{
-    create_folder_path, create_from_template, create_item, create_numbered_document,
+    check_new_name, create_folder_path, create_from_template, create_item, create_numbered_document,
     create_numbered_from_template, list_templates, names_for_saving, rename_bulk, rename_item, BatchItem,
     BatchRename, BuiltinTemplate, BulkRename, NewDocument, NewFromTemplate, NumberedRename, OperationContext,
     OpsError, Template, TemplateId, UndoRecord, MAX_TEMPLATE_BYTES, MAX_USER_TEMPLATES,
@@ -699,6 +699,8 @@ fn refuses_colons(share: &str, refusal: &OpsError, context: &OperationContext) {
         assert_eq!(path, Err(refusal.clone()), "{name}");
         let renamed = block_on(rename_item(&item("a.txt").uri, name, context));
         assert_eq!(renamed.map(drop), Err(refusal.clone()), "{name}");
+        let checked = check_new_name(&item("a.txt").uri, name);
+        assert_eq!(checked, Err(refusal.clone()), "{name}");
         let batch = BatchRename {
             items: vec![item("a.txt")],
             pattern: name.into(),

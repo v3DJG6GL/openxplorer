@@ -227,6 +227,25 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
     Ok(uri)
 }
 
+/// [`require_item_uri`] for one of several selected items. An item on a
+/// share whose name leads elsewhere ([`normalise_item`]) keeps its address,
+/// so that the operation refuses it alone and does the others.
+///
+/// # Errors
+///
+/// As [`require_item_uri`], for every other refusal.
+pub fn selected_item_uri(uri: &str) -> Result<String, LocationError> {
+    require_item_uri(uri).or_else(|refusal| {
+        exact_item_uri(uri)
+            .filter(|(canonical, path)| {
+                let is_below_share = path[1..].contains(&b'/');
+                canonical.starts_with("smb://") && is_below_share && share_name_refusal(path).is_some()
+            })
+            .map(|(canonical, _)| canonical)
+            .ok_or(refusal)
+    })
+}
+
 /// [`normalise`] for the URI of an item that exists or is about to, as a
 /// listing or a copy names it, not as the user typed it: a name with a
 /// control character or bytes that are not UTF-8 keeps them
@@ -241,15 +260,24 @@ pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     if let Some(canonical) = plain_file_uri(uri) {
         return Ok(canonical);
     }
-    let smb_path = split_scheme(uri)
-        .filter(|(scheme, _)| scheme == "smb")
-        .and_then(|(_, rest)| rest.trim_start_matches('/').split_once('/'))
-        // Unescaped, a backslash is a typed separator.
-        .and_then(|(_, path)| glib::Uri::unescape_bytes(&path.replace('\\', "/"), None).ok());
-    if let Some(refusal) = smb_path.and_then(|path| share_name_refusal(&path)) {
-        return Err(refusal);
+    let normalised = normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))?;
+    if let Some((_server, path)) = normalised
+        .strip_prefix("smb://")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        // Normalising takes an escaped backslash for a separator. A path
+        // typed as `\\server\share` has no escapes.
+        let has_backslash = !is_unc_path(python_strip(uri)) && uri.to_ascii_lowercase().contains("%5c");
+        let name = if has_backslash {
+            "\\".to_owned()
+        } else {
+            unquote_lossy(path)
+        };
+        if let Some(refusal) = share_name_refusal(name.as_bytes()) {
+            return Err(refusal);
+        }
     }
-    normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
+    Ok(normalised)
 }
 
 /// [`normalise`] for the `file:` URI of an ordinary item, which only needs
@@ -311,13 +339,21 @@ fn plain_file_uri(uri: &str) -> Option<String> {
 /// types (`core.py`: `CONTROL.search(decoded)`), but an item already listed
 /// is no typed address: its URI comes from GIO, and Windows Explorer
 /// renames, copies and deletes every item it lists. The server, share or
-/// device part still goes through [`normalise`], and the path must be the
-/// absolute, already normal path GIO lists an item with (no `.` or `..`,
-/// no empty segment, no query or fragment), so nothing here can reach
-/// outside the item. No name holds a NUL or a slash, so an escaped one
-/// (`%00`, `%2F`) is refused too. The name keeps its exact bytes, escaped
-/// as [`normalise`] escapes every path.
+/// device part still goes through [`normalise`], and the path must be one
+/// [`exact_item_uri`] takes, so nothing here can reach outside the item.
 fn listed_item_uri(uri: &str) -> Option<String> {
+    let (canonical, path) = exact_item_uri(uri)?;
+    let typed_would_be_refused = std::str::from_utf8(&path).map_or(true, has_control_character);
+    let is_smb_path = canonical.starts_with("smb:") && path.contains(&b'\\');
+    (typed_would_be_refused && !is_smb_path).then_some(canonical)
+}
+
+/// The canonical URI and the decoded path of an item GIO listed at `uri`:
+/// an absolute, already normal path (no `.` or `..`, no empty segment, no
+/// query or fragment). No name holds a NUL or a slash, so an escaped one
+/// (`%00`, `%2F`) is refused too. The names keep their exact bytes, escaped
+/// as [`normalise`] escapes every path.
+fn exact_item_uri(uri: &str) -> Option<(String, Vec<u8>)> {
     let (scheme, rest) = uri.split_once("://")?;
     let (authority, escaped_path) = rest.split_at(rest.find('/')?);
     if escaped_path.contains(['?', '#']) || escaped_path.to_ascii_lowercase().contains("%2f") {
@@ -327,18 +363,14 @@ fn listed_item_uri(uri: &str) -> Option<String> {
     if path.contains(&0) {
         return None;
     }
-    let typed_would_be_refused = std::str::from_utf8(&path).map_or(true, has_control_character);
-    let segments = path[1..].split(|byte| *byte == b'/');
-    let is_listed_path = segments
-        .into_iter()
-        .all(|segment| !matches!(segment, b"" | b"." | b".."))
-        && !(scheme.eq_ignore_ascii_case("smb") && path.contains(&b'\\'));
-    if !typed_would_be_refused || !is_listed_path {
+    let mut segments = path[1..].split(|byte| *byte == b'/');
+    if segments.any(|segment| matches!(segment, b"" | b"." | b"..")) {
         return None;
     }
     let root = normalise(&format!("{scheme}://{authority}/")).ok()?;
     let root = root.strip_suffix('/')?;
-    Some(format!("{root}{}", percent_encode(&path, PYTHON_PATH_SAFE)))
+    let canonical = format!("{root}{}", percent_encode(&path, PYTHON_PATH_SAFE));
+    Some((canonical, path))
 }
 
 /// True for an SMB server listing (`smb://host/`): it holds shares, not
@@ -1024,6 +1056,8 @@ mod tests {
             "smb://nas.example/Projects/a%5cb",
             "SMB://nas.example/Projects/a%5Cb/c.txt",
             "smb://nas.example/Projects/a%5Cb%0A",
+            "smb://nas.example/Projects/a%zz%5Cb",
+            " smb://nas.example/Projects/a%5Cb",
         ] {
             assert!(require_item_uri(uri).is_err(), "{uri}");
             assert!(normalise_item(uri).is_err(), "{uri}");
@@ -1033,6 +1067,16 @@ mod tests {
             Ok("smb://nas.example/Projects/a/b.txt"),
             "a typed path"
         );
+        for typed in [
+            "\\\\nas.example\\Projects\\a%5Cb",
+            " //nas.example/Projects/a%5Cb",
+        ] {
+            assert_eq!(
+                require_item_uri(typed).as_deref(),
+                Ok("smb://nas.example/Projects/a%255Cb"),
+                "no escape in a typed path"
+            );
+        }
         for uri in ["file:///home/oxtest/a%5Cb", "sftp://build.example/srv/a%5Cb"] {
             assert_eq!(require_item_uri(uri).as_deref(), Ok(uri));
         }
@@ -1048,8 +1092,48 @@ mod tests {
             "smb://nas.example/Projects/12:30.txt",
             "smb://nas.example/Projects/a%3Ab",
             "SMB://nas.example/Projects/a%3a/c.txt",
+            "smb://nas.example/Projects/a%zz:b",
+            "smb://nas.example/Projects/a:b%0A",
+            "smb:////nas.example/Projects/a:b",
+            " smb://nas.example/Projects/a:b",
+            "\tsmb://nas.example/Projects/a:b",
+            "\\\\nas.example\\Projects\\a:b",
+            "//nas.example/Projects/a:b",
+            " \\\\nas.example\\Projects\\a:b",
         ] {
             assert!(normalise_item(uri).is_err(), "{uri}");
+        }
+        for (uri, kept) in [
+            (
+                "SMB://NAS.example/Projects/12:30+.txt",
+                "smb://nas.example/Projects/12%3A30%2B.txt",
+            ),
+            (
+                "smb://nas.example/Projects/a/..%5Cb.txt",
+                "smb://nas.example/Projects/a/..%5Cb.txt",
+            ),
+            (
+                "smb://nas.example/Projects/a:b%0A",
+                "smb://nas.example/Projects/a%3Ab%0A",
+            ),
+        ] {
+            assert_eq!(
+                selected_item_uri(uri).as_deref(),
+                Ok(kept),
+                "one of several items"
+            );
+        }
+        for uri in [
+            "smb://nas.example/Projects",
+            "smb://nas.example/a:b",
+            "smb://user@nas.example/Projects/a:b",
+            "smb://nas.example/Projects/../a:b",
+            "smb://nas.example/Projects/a:b?c",
+            "smb://nas.example/Projects/a:b%00",
+            "smb://nas.example/Projects/a.txt%00",
+        ] {
+            assert_eq!(selected_item_uri(uri), require_item_uri(uri), "{uri}");
+            assert!(selected_item_uri(uri).is_err(), "{uri}");
         }
         let with_port = "smb://nas.example:4450/Projects/a.txt";
         assert_eq!(normalise_item(with_port).as_deref(), Ok(with_port));

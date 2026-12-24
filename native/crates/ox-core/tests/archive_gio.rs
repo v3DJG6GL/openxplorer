@@ -605,8 +605,19 @@ fn a_typed_name_with_a_colon_is_refused_on_a_share() {
     let extracted = ZipExtractor::new(opener(), gio_factory(), Arc::new(GioExtractionOutput))
         .extract(&extraction, &Cancellation::new());
     let compressed = ZipCompressor::new().compress(&compression, &Cancellation::new());
+    // Nor is a part of another file taken for a selected item.
+    let source = CompressionRequest {
+        uris: vec![format!("{share}/12:30.txt")],
+        destination_uri: file_uri(&fixture.destination),
+        archive_name: "new.zip".to_owned(),
+    };
+    let added = ZipCompressor::new().compress(&source, &Cancellation::new());
 
-    for error in [extracted.unwrap_err(), compressed.unwrap_err()] {
+    for error in [
+        extracted.unwrap_err(),
+        compressed.unwrap_err(),
+        added.unwrap_err(),
+    ] {
         assert!(
             error
                 .to_string()

@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::location::{
-    breaks_a_line, file_uri, is_smb_location, require_item_uri, LocationContext, LocationError,
+    breaks_a_line, file_uri, is_smb_location, selected_item_uri, LocationContext, LocationError,
 };
 
 pub use decode::{decode, FileListFormat};
@@ -220,12 +220,12 @@ impl ClipboardFiles {
             // share or device root, or a raw line break into the GNOME or
             // URI-list formats (`validate_clipboard` in
             // v2.0.0:desktop/file_clipboard.py, `require_item_uri` in v2.0.0:desktop/core.py).
-            // `require_item_uri` lets an item already listed keep a line
+            // `selected_item_uri` lets an item already listed keep a line
             // break or a tab in its name, escaped (`%0A`), as a drag carries
             // it: each list still has one line per item, and such a
             // selection publishes no text ([`Self::text`]). NUL and an
             // escaped `/` stay refused.
-            let uri = require_item_uri(uri)?;
+            let uri = selected_item_uri(uri)?;
             if seen.insert(uri.clone()) {
                 canonical.push(uri);
             }

@@ -151,7 +151,7 @@ pub use recycle_bin::{
     recycle_bin_item_count, restore_from_recycle_bin, target_in, RecycledItem, RecycledName,
 };
 pub use recycle_bin_drag::{is_recycle_bin_item, move_out_of_recycle_bin};
-pub use rename::{rename_item, RenamedItem};
+pub use rename::{check_new_name, rename_item, RenamedItem};
 pub use report::STOPPED_TITLE;
 pub use resolved_transfer::{
     run_answered_items, run_free_items, run_resolved_transfer, FreeItemsDone, Resolution,

@@ -17,6 +17,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
+use ox_core::location::LocationContext;
 use ox_core::ops::{
     duplicate_items, rename_item, run_answered_items, run_free_items, run_resolved_transfer, run_transfer,
     scan_name_conflicts, OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
@@ -577,45 +579,76 @@ fn requests_with_a_whole_share_or_a_server_listing_are_refused_before_anything_c
 }
 
 /// A backslash or a colon in the name of an item on a share leads to another
-/// item there: such an item is refused, whatever is asked for it, and never
-/// taken for the other one.
+/// item there: such an item is refused by its name, whatever is asked for
+/// it, and never taken for the other one. The items beside it are done.
 ///
 /// parity: OPS-035, XFER-028
 #[test]
 fn an_item_on_a_share_whose_name_leads_elsewhere_is_never_taken_for_another() {
     let folders = Folders::new();
     let context = OperationContext::default();
-    for (item, refusal) in [
+    for (item, name, refusal) in [
         (
             "smb://nas.example/Projects/a/b/..%5C..%5CBudget.xlsx",
+            "..\\..\\Budget.xlsx",
             "A name cannot contain slashes or control characters.",
         ),
         (
             "smb://nas.example/Projects/a/Budget.xlsx:notes",
+            "Budget.xlsx:notes",
             "A file name can't contain any of the following characters: \\ / : * ? \" < > |",
         ),
     ] {
-        let refusal = OpsError::Failed(refusal.into());
+        let errors = [format!("{name}: {refusal}")];
+        let plain = folders.source().join("plain.txt");
+        let uris = [item.to_owned(), file_uri(&plain)];
 
-        for mode in [
-            TransferMode::Copy,
-            TransferMode::Move,
-            TransferMode::Trash,
-            TransferMode::Delete,
-        ] {
+        for mode in [TransferMode::Copy, TransferMode::Move, TransferMode::Delete] {
+            fs::write(&plain, b"plain").unwrap();
             let request = TransferRequest {
                 mode,
-                uris: vec![item.into()],
+                uris: uris.to_vec(),
                 destination_folder: Some(file_uri(&folders.destination())),
                 policy: ConflictPolicy::Replace,
             };
-            let ran = block_on(run_transfer(&request, &context, |_| {}));
-            assert_eq!(ran, Err(refusal.clone()), "{mode:?}");
+            let ran = block_on(run_transfer(&request, &context, |_| {})).unwrap();
+            assert_eq!(ran.result.errors, errors, "{mode:?}");
+            assert_eq!(ran.result.done, uris[1..], "{mode:?}");
         }
+        let request = TransferRequest {
+            mode: TransferMode::Trash,
+            uris: vec![item.into()],
+            destination_folder: None,
+            policy: ConflictPolicy::Skip,
+        };
+        let trashed = block_on(run_transfer(&request, &context, |_| {})).unwrap();
+        assert_eq!(trashed.result.errors, errors);
+
+        // A paste looks for name conflicts first: no question about it.
+        fs::write(&plain, b"plain").unwrap();
+        fs::remove_file(folders.destination().join("plain.txt")).unwrap();
+        fs::write(folders.destination().join(name), b"taken").unwrap();
+        let files = ClipboardFiles::new(ClipboardMode::Copy, &uris, &LocationContext::default()).unwrap();
+        let destination = file_uri(&folders.destination());
+        let scan = block_on(scan_name_conflicts(
+            TransferMode::Copy,
+            files.uris(),
+            &destination,
+            &Cancellation::new(),
+        ))
+        .unwrap();
+        assert!(!scan.has_conflicts());
+        let pasted = block_on(run_resolved_transfer(&scan, &[], &context, |_| {})).unwrap();
+        assert_eq!(pasted.result.errors, errors);
+        assert_eq!(pasted.result.done, uris[1..]);
+
         let renamed = block_on(rename_item(item, "Plan.xlsx", &context));
-        assert_eq!(renamed, Err(refusal.clone()));
-        let duplicated = block_on(duplicate_items(&[item.into()], &context, |_| {}));
-        assert_eq!(duplicated, Err(refusal));
+        assert_eq!(renamed, Err(OpsError::Failed(refusal.into())));
+        let duplicated = block_on(duplicate_items(&uris, &context, |_| {})).unwrap();
+        // Its folder, on a share that is not there, fails first.
+        assert_eq!(duplicated.result.errors.len(), 1);
+        assert_eq!(duplicated.result.done, uris[1..]);
+        fs::remove_file(folders.source().join("plain - Copy.txt")).unwrap();
     }
 }
 

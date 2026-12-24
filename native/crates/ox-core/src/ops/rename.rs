@@ -71,7 +71,11 @@ pub async fn rename_item(
 
 /// Refuses `name` for the item at `uri` when it is not valid, or leads
 /// elsewhere on the item's share.
-pub(super) fn check_new_name(uri: &str, name: &str) -> Result<(), OpsError> {
+///
+/// # Errors
+///
+/// The refusal, with the message to show.
+pub fn check_new_name(uri: &str, name: &str) -> Result<(), OpsError> {
     validate_name(name)?;
     if let Some(folder) = GioNode::new(uri).parent() {
         child_node(folder.as_ref(), name)?;

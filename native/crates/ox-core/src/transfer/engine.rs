@@ -39,6 +39,7 @@ use super::types::{
     TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
+use crate::location::{is_smb_location, require_item_uri};
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -945,6 +946,10 @@ impl TransferEngine {
         // OPS-021: a paused run waits before its next item.
         batch.cancel.wait_while_paused();
         batch.cancel.check()?;
+        // A share would take the address of `a:b` for a part of the file `a`.
+        if is_smb_location(uri) {
+            require_item_uri(uri)?;
+        }
         let node = (self.factory)(uri)?;
         // XFER-019: a root has no name to copy, move or trash it under.
         if node.parent().is_none() {

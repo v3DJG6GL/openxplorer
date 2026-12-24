@@ -40,7 +40,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
-use ox_core::location::{require_item_uri, same_location, LocationError, TRASH_URI};
+use ox_core::location::{same_location, selected_item_uri, LocationError, TRASH_URI};
 use ox_core::ops::{is_recycle_bin_item, LinkRequest};
 use ox_core::transfer::TransferMode;
 
@@ -211,7 +211,7 @@ pub(super) fn dropped_uris(uris: &[String]) -> Result<Vec<String>, DropRefusal> 
     let mut seen: HashSet<String> = HashSet::with_capacity(uris.len());
     let mut items: Vec<String> = Vec::with_capacity(uris.len());
     for uri in uris {
-        let item = require_item_uri(uri)?;
+        let item = selected_item_uri(uri)?;
         if seen.insert(item.clone()) {
             items.push(item);
         }
@@ -692,13 +692,18 @@ mod tests {
             "file:///tmp/a%20b.txt",
             "smb://nas/share/report.pdf",
             "file:///tmp/a%20b.txt",
+            "smb://nas/share/12:30.txt",
         ]);
 
         let items = dropped_uris(&dropped);
 
         assert_eq!(
             items,
-            Ok(uris(&["file:///tmp/a%20b.txt", "smb://nas/share/report.pdf"]))
+            Ok(uris(&[
+                "file:///tmp/a%20b.txt",
+                "smb://nas/share/report.pdf",
+                "smb://nas/share/12%3A30.txt"
+            ]))
         );
     }
 

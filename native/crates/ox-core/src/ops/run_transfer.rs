@@ -19,7 +19,7 @@ use super::error::OpsError;
 use super::progress::throttled;
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{is_smb_server, normalise, require_item_uri};
+use crate::location::{is_smb_server, normalise, require_item_uri, selected_item_uri};
 use crate::transfer::{
     ConflictPolicy, Landed, Node, NodeFactory, Operation, Progress, TransferEngine, TransferMode,
     TransferResult,
@@ -95,7 +95,7 @@ pub(super) fn run_on_engine(
     let items = request
         .uris
         .iter()
-        .map(|uri| require_item_uri(uri))
+        .map(|uri| selected_item_uri(uri))
         .collect::<Result<Vec<String>, _>>()?;
     let destination = checked_destination(request, &context.protection)?;
     if changes_sources(request.mode) {

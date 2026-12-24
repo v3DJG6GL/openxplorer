@@ -24,7 +24,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
-use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
+use crate::location::{normalise, normalise_item, parent_location, same_location, selected_item_uri};
 use crate::transfer::{
     is_path_on_share, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
@@ -214,14 +214,14 @@ pub async fn scan_name_conflicts(
         }
         let items = uris
             .iter()
-            .map(|uri| require_item_uri(uri))
+            .map(|uri| selected_item_uri(uri))
             .collect::<Result<Vec<String>, _>>()?;
         scan_blocking(mode, items, None, &destination_folder, &cancel)
     })
     .await
 }
 
-/// Scan validated item URIs from [`ClipboardFiles`] or [`require_item_uri`].
+/// Scan validated item URIs from [`ClipboardFiles`] or [`selected_item_uri`].
 fn scan_blocking(
     mode: TransferMode,
     items: Vec<String>,
@@ -348,8 +348,9 @@ impl Scanner<'_> {
         let name = source.name();
         // Listed as free a moment ago: nothing to ask. Nor is there where
         // a share takes the name for a path, which leads to another item:
-        // the engine asks about such a name first.
-        if free_names.is_free(&name) || is_path_on_share(folder, &name) {
+        // the engine asks about such a name first, and refuses an incoming
+        // item whose address leads elsewhere.
+        if free_names.is_free(&name) || is_path_on_share(folder, &name) || is_path_on_share(source, &name) {
             unless_cancelled(cancel, || ())?;
             self.free(source_uri, folder_uri);
             return Ok(());

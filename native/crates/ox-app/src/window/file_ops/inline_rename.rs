@@ -388,7 +388,7 @@ impl BrowserWindow {
         }
         // A name the backend refuses anyway is refused before anything is
         // asked, with the message that says why (more than 255 bytes).
-        if let Err(error) = ox_core::location::validate_name(name) {
+        if let Err(error) = ox_core::ops::check_new_name(&target.uri, name) {
             self.take_rename_next();
             editor.set_sensitive(true);
             editor.grab_focus();

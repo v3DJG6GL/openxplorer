@@ -79,7 +79,7 @@ pub use names::{
 pub(crate) use names::{forbidden_character_in_name, share_name_refusal};
 pub use normalise::{
     file_uri, is_smb_server, normalise, normalise_item, normalise_location, require_item_uri, require_share,
-    typed_local_path, without_user,
+    selected_item_uri, typed_local_path, without_user,
 };
 pub use parts::{
     canonical_remote_scheme, split_location, LocationKind, LocationParts, CLOUD_SCHEMES, REMOTE_SCHEMES,

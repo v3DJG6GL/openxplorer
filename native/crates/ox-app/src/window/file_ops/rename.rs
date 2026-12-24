@@ -22,7 +22,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
 use ox_core::location::parent_location;
-use ox_core::ops::{rename_item, OperationContext, RenamedItem};
+use ox_core::ops::{check_new_name, rename_item, OperationContext, RenamedItem};
 
 use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
 use super::FileCommand;
@@ -295,7 +295,7 @@ impl BrowserWindow {
                     .ok_or_else(|| ox_core::i18n::gettext_static(NOT_RENAMED).to_owned())?;
                 // A name the backend refuses anyway is refused before
                 // anything is asked, with the message that says why.
-                ox_core::location::validate_name(&name).map_err(|error| error.to_string())?;
+                check_new_name(&uri, &name).map_err(|error| error.to_string())?;
                 let confirmed = window
                     .confirm_extension_change(&old_name, &name, has_no_extension)
                     .await
@@ -331,7 +331,7 @@ impl BrowserWindow {
     ) -> Result<bool, String> {
         // An invalid name is refused before anything is asked, as renaming
         // in place and the Rename dialog refuse it.
-        ox_core::location::validate_name(name).map_err(|error| error.to_string())?;
+        check_new_name(uri, name).map_err(|error| error.to_string())?;
         if !self
             .confirm_extension_change_over(parent, old_name, name, is_folder)
             .await
