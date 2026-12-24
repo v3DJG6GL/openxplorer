@@ -18,12 +18,11 @@ use serde_json::{Map, Value};
 use super::choices::ContextMenu;
 use super::labels::bookmark_fallback_label;
 use super::model::{Bookmark, RecentEntry, SettingsData, MAX_BOOKMARKS, MAX_HIDDEN, MAX_ORDER, MAX_RECENT};
-use super::pane_options::PaneHoverDelay;
 use super::preferences::{Preferences, PreferencesUpdate};
 use super::python_conversions::{python_count, python_str};
 use super::stored_location::{normalise, require_share};
 use super::view_options::ViewOptions;
-use super::windows_mode::WindowsModeChange;
+use super::windows_mode::add_late_settings;
 use super::{FileState, Settings, SettingsError};
 use crate::location::{safe_label, LocationError};
 use crate::private_storage::{private_directory, private_file, read_limited_text, PrivateFileOptions};
@@ -45,9 +44,10 @@ pub(super) fn read_file(directory: &Path, settings: &mut SettingsData) -> FileSt
 }
 
 /// The state a read left the file in.
-fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
+fn file_state_after(outcome: Result<bool, SettingsError>) -> FileState {
     match outcome {
-        Ok(()) => FileState::Sound,
+        Ok(false) => FileState::Sound,
+        Ok(true) => FileState::LateWindowsSettings,
         // No file yet is a first start, not a problem (Python's
         // `except FileNotFoundError: pass`).
         Err(error) if error.is_not_found() => FileState::Sound,
@@ -61,7 +61,7 @@ fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
 
 /// [`read_file`], stopping at the first problem: the private-storage checks
 /// of the directory and the file come first, then the contents.
-fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<(), SettingsError> {
+fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     // Reading never creates the directory, but one that exists (or a
     // symlink in its place) must pass the private-directory check.
     if directory.exists() || directory.is_symlink() {
@@ -94,8 +94,9 @@ fn read_warning(error: &impl Display) -> String {
 }
 
 /// Validates a parsed file into `settings`, section by section in the
-/// order Python reads them.
-pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<(), SettingsError> {
+/// order Python reads them. Returns whether Pure Windows mode gained
+/// settings ([`add_late_settings`]).
+pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     let Some(sections) = source.as_object() else {
         return Err(SettingsError::invalid(crate::i18n::gettext(
             "Settings must be a JSON object.",
@@ -117,11 +118,11 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
         forget_the_old_default_network_icons(preferences, &mut update);
-        keep_the_panes_off_the_pointer(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
+        return Ok(add_late_settings(preferences, &mut settings.preferences));
     }
-    Ok(())
+    Ok(false)
 }
 
 /// A stored classic menu (`"win10"`) the user never chose in this app,
@@ -165,24 +166,6 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
     if !chosen && *options != icons_alone {
         options.remote_previews = true;
     }
-}
-
-/// Pure Windows mode turned on before the hover delay existed
-/// (`paneHoverDelay`, PROP-010): the panes follow only the selection, and
-/// the default delay is remembered, to come back with the mode off. The
-/// default is not stored: where that mode already remembers a delay, a
-/// file without one was written since, and the default was chosen while
-/// the mode was on.
-fn keep_the_panes_off_the_pointer(values: &Value, update: &mut PreferencesUpdate) {
-    let Some(WindowsModeChange::On(before)) = update.windows_mode.as_mut() else {
-        return;
-    };
-    if values.get("paneHoverDelay").is_some() || before.contains_key("paneHoverDelay") {
-        return;
-    }
-    let default = Value::from(PaneHoverDelay::default().as_str());
-    before.insert("paneHoverDelay".to_owned(), default);
-    update.pane_hover_delay = Some(PaneHoverDelay::Off);
 }
 
 /// Thumbnails are one setting for every folder (VIEW-058), but the display
@@ -320,7 +303,7 @@ mod tests {
     use super::*;
     use crate::settings::model::MAX_NAME_CHARS;
     use crate::settings::save::OldFile;
-    use crate::settings::{Column, StorageError, Theme};
+    use crate::settings::{Column, PaneHoverDelay, StorageError, Theme};
 
     /// What reading one parsed file produced.
     struct Outcome {
@@ -428,7 +411,7 @@ mod tests {
 
     /// A read of `settings.json` that failed with the operating-system
     /// error `error`.
-    fn failed_read(error: io::Error) -> Result<(), SettingsError> {
+    fn failed_read(error: io::Error) -> Result<bool, SettingsError> {
         let path = Path::new("/state/winspace/settings.json");
         Err(SettingsError::from(StorageError::io(path, error)))
     }
