@@ -2,7 +2,7 @@
 //! What the destination's file system can hold (XFER-028): its free space,
 //! the FAT file size limit, and whether it stores symbolic links and names
 //! with the characters Windows file systems forbid, or SMB shares: the
-//! backslash.
+//! backslash and the colon.
 //!
 //! Beyond the Python app, which showed only the raw GIO error of the item
 //! that failed. Follows KIO's `CopyJob` (`ERR_DISK_FULL` after the stat
@@ -56,8 +56,11 @@ pub(crate) struct StorageRules {
     /// True for an SMB share. SMB separates folders with a backslash:
     /// `GVfs` would write a name with one in another folder, and the
     /// kernel refuses it. What else a share refuses depends on its server,
-    /// so nothing else is asked about.
+    /// so nothing but [`Self::share_path_characters`] is asked about.
     pub(crate) is_smb_share: bool,
+    /// The characters that no share takes for a part of a name: none
+    /// elsewhere.
+    share_path_characters: &'static [u8],
 }
 
 impl Default for StorageRules {
@@ -68,6 +71,7 @@ impl Default for StorageRules {
             restricts_names: false,
             stores_links: true,
             is_smb_share: false,
+            share_path_characters: b"",
         }
     }
 }
@@ -137,10 +141,21 @@ impl StorageRules {
             },
             Some("cifs" | "smb3" | "smbfs" | "smb2") => Self {
                 is_smb_share: true,
+                share_path_characters: b"\\",
                 ..Self::default()
             },
             _ => Self::default(),
         }
+    }
+
+    /// These rules for `folder`. On a share that `GVfs` reaches, `a:b` is a
+    /// stream of the file `a`, not a name; a kernel mount stores the colon
+    /// as another character and shows it as a colon again.
+    pub(crate) fn in_folder(mut self, folder: &dyn Node) -> Self {
+        if self.is_smb_share && folder.is_on_share() {
+            self.share_path_characters = b"\\:";
+        }
+        self
     }
 
     /// The refusal of the file `name` of `size` bytes, when it is too large
@@ -160,9 +175,13 @@ impl StorageRules {
     /// device name such as `CON` or `nul.txt`, or a dot or space at its
     /// end). FAT, exFAT and NTFS are Windows' own file systems, and a name
     /// Windows cannot open there is as good as lost to it. An SMB share
-    /// refuses only a backslash.
+    /// is only known to refuse [`Self::share_path_characters`].
     pub(crate) fn name_problem(&self, name: &OsStr) -> Option<UnstorableReason> {
-        if self.is_smb_share && name.as_bytes().contains(&b'\\') {
+        if name
+            .as_bytes()
+            .iter()
+            .any(|byte| self.share_path_characters.contains(byte))
+        {
             return Some(UnstorableReason::InvalidCharacters);
         }
         if !self.restricts_names {
@@ -536,6 +555,24 @@ mod tests {
             }
         }
         assert!(!StorageRules::of(Some("nfs")).forbids_name(OsStr::new("a\\b")));
+    }
+
+    /// `GVfs` hands a colon on to the server, which takes it for a stream;
+    /// a kernel mount stores it as another character.
+    ///
+    /// parity: XFER-028
+    #[test]
+    fn a_colon_is_refused_on_a_share_but_not_on_a_kernel_mount_of_one() {
+        let rules =
+            |uri: &str, kind| StorageRules::of(Some(kind)).in_folder(&crate::gio_node::GioNode::new(uri));
+        let share = rules("smb://nas.example/Projects", "cifs");
+        let mount = rules("file:///mnt/projects", "cifs");
+        for name in ["12:30.txt", "a:", "a:b:$DATA"] {
+            assert!(share.forbids_name(OsStr::new(name)), "{name}");
+            assert!(!mount.forbids_name(OsStr::new(name)), "{name}");
+        }
+        assert!(share.forbids_name(OsStr::new("a\\b")) && mount.forbids_name(OsStr::new("a\\b")));
+        assert!(!share.forbids_name(OsStr::new("why?")));
     }
 
     /// Windows' device names and names ending in a dot or a space cannot

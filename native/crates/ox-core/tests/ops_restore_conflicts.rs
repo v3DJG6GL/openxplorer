@@ -877,32 +877,39 @@ fn a_failed_overwriting_restore_keeps_the_item_in_the_recycle_bin_as_it_was() {
     assert_eq!(names, ["notes.txt"], "no private name is left");
 }
 
-/// An item whose name a share would take for a path to another file is not
-/// moved out of the Recycle Bin onto a share: it stays where it is, and
-/// the report says why.
+/// An item whose name leads to another file on a share is not moved out of
+/// the Recycle Bin onto one: it stays where it is, and the report says why.
 ///
 /// parity: OPS-046, XFER-028
 #[test]
-fn an_item_with_a_backslash_in_its_name_is_not_dragged_onto_a_share() {
+fn an_item_whose_name_leads_elsewhere_is_not_dragged_onto_a_share() {
     let _recycle_bin = use_recycle_bin();
     let temp = tempfile::tempdir().unwrap();
-    let budget = temp.path().join("..\\..\\Budget.xlsx");
-    fs::write(&budget, b"mine").unwrap();
-    trash(&[&budget]);
-    let uris = [recycled_from(&budget, 1)[0].uri.clone()];
     let folder = "smb://nas.example/Projects/a/b";
     let context = OperationContext::default();
+    for (name, refusal) in [
+        (
+            "..\\..\\Budget.xlsx",
+            "A name cannot contain slashes or control characters.",
+        ),
+        (
+            "Budget.xlsx:notes",
+            "A file name can't contain any of the following characters: \\ / : * ? \" < > |",
+        ),
+    ] {
+        let budget = temp.path().join(name);
+        fs::write(&budget, b"mine").unwrap();
+        trash(&[&budget]);
+        let uris = [recycled_from(&budget, 1)[0].uri.clone()];
 
-    let plan = block_on(scan_drag_out_conflicts(&uris, folder, &Cancellation::new())).expect("a plan");
-    let planned = restore(&plan, &[], &context);
-    let moved = block_on(move_out_of_recycle_bin(&uris, folder, &context)).expect("an outcome");
+        let plan = block_on(scan_drag_out_conflicts(&uris, folder, &Cancellation::new())).expect("a plan");
+        let planned = restore(&plan, &[], &context);
+        let moved = block_on(move_out_of_recycle_bin(&uris, folder, &context)).expect("an outcome");
 
-    assert!(plan.conflicts.is_empty());
-    for outcome in [planned, moved] {
-        assert_eq!(
-            outcome.result.errors,
-            ["..\\..\\Budget.xlsx: A name cannot contain slashes or control characters."]
-        );
+        assert!(plan.conflicts.is_empty());
+        for outcome in [planned, moved] {
+            assert_eq!(outcome.result.errors, [format!("{name}: {refusal}")]);
+        }
+        assert_eq!(recycled_from(&budget, 1).len(), 1);
     }
-    assert_eq!(recycled_from(&budget, 1).len(), 1);
 }

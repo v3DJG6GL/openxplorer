@@ -17,7 +17,7 @@ use std::os::unix::ffi::OsStrExt;
 use super::error::TransferError;
 use super::limits::storable_name;
 use super::node::Node;
-use crate::location::separator_in_name;
+use crate::location::share_name_refusal;
 use crate::random::{random_hex, NAME_BYTES};
 
 /// Staging names are `.winspace-transfer-<32 hex>.part` (XFER-001).
@@ -111,29 +111,29 @@ fn is_generated_digits(digits: &str) -> bool {
 /// unchecked name could address an item outside the folder.
 ///
 /// The check works on bytes, so names that are not valid UTF-8 pass through
-/// unchanged. Backslashes are ordinary characters in POSIX names, but not on
-/// a share ([`is_path_on_share`]).
+/// unchanged. Backslashes and colons are ordinary characters in POSIX names,
+/// but not on a share ([`is_path_on_share`]).
 ///
 /// # Errors
 ///
 /// A name that is empty, `.`, `..`, or contains `/` or a NUL byte, and on a
-/// share one with a backslash.
+/// share one with a backslash or a colon.
 pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<Box<dyn Node>, TransferError> {
     let name = name.as_ref();
     if !is_single_component(name) {
         return Err(TransferError::failed(crate::i18n::gettext("Invalid child name.")));
     }
-    if is_path_on_share(folder, name) {
-        return Err(separator_in_name().into());
+    match share_name_refusal(name.as_bytes()).filter(|_| folder.is_on_share()) {
+        Some(refusal) => Err(refusal.into()),
+        None => Ok(folder.child(name)),
     }
-    Ok(folder.child(name))
 }
 
-/// True when `name` would not name an item in `folder` but lead elsewhere:
-/// SMB separates folders with a backslash, so on a share
-/// `..\..\Budget.xlsx` is a file two folders up.
+/// True when `name` would not name an item in `folder` but lead elsewhere
+/// ([`share_name_refusal`]): on a share `..\..\Budget.xlsx` is a file two
+/// folders up, and `a:b` a part of the file `a`.
 pub(crate) fn is_path_on_share(folder: &dyn Node, name: &OsStr) -> bool {
-    folder.is_on_share() && name.as_bytes().contains(&b'\\')
+    folder.is_on_share() && share_name_refusal(name.as_bytes()).is_some()
 }
 
 /// Where in `folder` an item called `name` is going to be, for a check made
@@ -251,5 +251,26 @@ mod tests {
         let planned = |folder| planned_child(folder, name).unwrap().name();
         assert_eq!(planned(&share), OsStr::new(".._Budget.xlsx"));
         assert_eq!(planned(&local), name);
+    }
+
+    /// parity: XFER-028
+    #[test]
+    fn a_name_with_a_colon_is_no_place_on_a_share() {
+        let share = crate::gio_node::GioNode::new("smb://nas.example/Projects/a");
+        let local = crate::gio_node::GioNode::new("file:///home/oxtest");
+        for (name, storable) in [
+            ("12:30.txt", "12_30.txt"),
+            ("a:", "a_"),
+            ("a:b:$DATA", "a_b_$DATA"),
+        ] {
+            let refusal = child_node(&share, name).err().map(|error| error.to_string());
+            assert!(
+                refusal.is_some_and(|text| text.contains("following characters: \\ / :")),
+                "{name}"
+            );
+            assert_eq!(child_node(&local, name).unwrap().name(), OsStr::new(name));
+            let planned = planned_child(&share, OsStr::new(name)).unwrap();
+            assert_eq!(planned.name(), OsStr::new(storable));
+        }
     }
 }

@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use gio::prelude::*;
 use ox_core::archive::{
-    default_preview_root, ArchiveBrowser, ArchiveError, ArchiveOpener, ArchiveStream, ExtractionRequest,
-    GioArchiveReader, GioExtractionOutput, ZipExtractor,
+    default_preview_root, ArchiveBrowser, ArchiveError, ArchiveOpener, ArchiveStream, CompressionRequest,
+    ExtractionRequest, GioArchiveReader, GioExtractionOutput, ZipCompressor, ZipExtractor,
 };
 use ox_core::transfer::Cancellation;
 
@@ -579,4 +579,39 @@ fn previews_go_to_the_private_runtime_directory() {
     let expected = glib::user_runtime_dir().join("winspace-archive-previews");
 
     assert_eq!(default_preview_root(), expected);
+}
+
+/// The name typed for a new archive or for the folder an archive is
+/// extracted to has a colon, which on a share names a part of another file:
+/// it is refused before the share is asked for anything.
+///
+/// parity: ARC-012, ARC-023, XFER-028
+#[test]
+fn a_typed_name_with_a_colon_is_refused_on_a_share() {
+    let fixture = ExtractionFixture::new();
+    fixture.write_sample_zip();
+    let share = "smb://nas.example/Projects";
+    let extraction = ExtractionRequest {
+        archive_uri: fixture.archive_uri(),
+        destination_uri: share.to_owned(),
+        folder_name: "12:30".to_owned(),
+    };
+    let compression = CompressionRequest {
+        uris: vec![fixture.archive_uri()],
+        destination_uri: share.to_owned(),
+        archive_name: "12:30.zip".to_owned(),
+    };
+
+    let extracted = ZipExtractor::new(opener(), gio_factory(), Arc::new(GioExtractionOutput))
+        .extract(&extraction, &Cancellation::new());
+    let compressed = ZipCompressor::new().compress(&compression, &Cancellation::new());
+
+    for error in [extracted.unwrap_err(), compressed.unwrap_err()] {
+        assert!(
+            error
+                .to_string()
+                .contains("can't contain any of the following characters"),
+            "{error}"
+        );
+    }
 }

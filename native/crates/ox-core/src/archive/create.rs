@@ -67,8 +67,8 @@ use crate::location::{is_smb_server, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
-    already_removed, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName,
-    TransferError, WriteGuard,
+    already_removed, child_node, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope,
+    StagedName, TransferError, WriteGuard,
 };
 use chunks::Packing;
 use report::Reporter;
@@ -406,11 +406,11 @@ impl ZipCompressor {
     ) -> Result<Destination, ArchiveError> {
         self.check_writable(destination_uri)?;
         let folder: Box<dyn Node> = Box::new(GioNode::new(destination_uri));
+        let archive = child_node(folder.as_ref(), name)?;
         let is_folder = folder.info(Some(cancel))?.kind == NodeKind::Directory;
         if is_smb_server(destination_uri) || !is_folder {
             return Err(ArchiveError::NotARealFolder);
         }
-        let archive = folder.child(OsStr::new(name));
         self.check_writable(&archive.uri())?;
         // Safety rule ARC-023: an existing item, even a dangling link,
         // keeps its name.

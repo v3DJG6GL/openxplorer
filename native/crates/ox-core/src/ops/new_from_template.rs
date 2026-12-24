@@ -39,6 +39,7 @@ use rustix::io::Errno;
 use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::create::{CreatedItem, MAX_NUMBERED_NAMES};
 use super::error::OpsError;
+use super::recycle_bin::target_in;
 use super::templates::{
     list_templates_blocking, NewDocument, TemplateId, MAX_TEMPLATE_BYTES, TEMPLATE_PATH_SEPARATOR,
 };
@@ -223,7 +224,7 @@ pub(super) fn create_file_blocking(
     }
     context.protection.check(&folder_uri)?;
     let folder = gio::File::for_uri(&folder_uri);
-    let target = GioNode::from_file(folder.child(name));
+    let target = GioNode::from_file(target_in(&folder, name)?);
     if unless_cancelled(&context.cancel, || target.exists(Some(&context.cancel)))? {
         return Err(OpsError::Exists(crate::i18n::gettext(NAME_TAKEN)));
     }

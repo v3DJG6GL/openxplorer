@@ -264,7 +264,8 @@ impl Node for LocalNode {
                 ".." => {
                     path.pop();
                 }
-                part => path.push(part),
+                // `a:b` is a stream of the file `a`.
+                part => path.push(part.split(':').next().unwrap_or_default()),
             }
         }
         Box::new(self.at(path))

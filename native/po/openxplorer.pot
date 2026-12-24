@@ -12559,6 +12559,10 @@ msgid "Connected device"
 msgstr ""
 
 #: crates/ox-core/src/location/names.rs
+msgid "A file name can't contain any of the following characters: \\ / : * ? \" < > |"
+msgstr ""
+
+#: crates/ox-core/src/location/names.rs
 msgid "A name cannot contain slashes or control characters."
 msgstr ""
 
@@ -12946,10 +12950,6 @@ msgstr ""
 
 #: crates/ox-core/src/ops/batch_rename.rs
 msgid "New name #"
-msgstr ""
-
-#: crates/ox-core/src/ops/bulk_rename.rs
-msgid "A file name can't contain any of the following characters: \\ / : * ? \" < > |"
 msgstr ""
 
 #: crates/ox-core/src/ops/bulk_rename.rs

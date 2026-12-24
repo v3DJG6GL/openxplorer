@@ -38,12 +38,12 @@ use regex::{NoExpand, Regex, RegexBuilder};
 use super::batch_rename::extension_in;
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
-use super::rename::rename_item_blocking;
+use super::rename::{check_new_name, rename_item_blocking};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{has_windows_forbidden_character, parent_location, validate_name};
+use crate::location::{forbidden_character_in_name, has_windows_forbidden_character, parent_location};
 use crate::transfer::{staging_name, Cancellation, Node, TransferMode, TransferResult};
 
 /// The template that leaves every name as it is.
@@ -430,14 +430,12 @@ fn mark_conflicts(rows: &mut [BulkPreviewRow], existing: &FolderNames, windows_n
             }
             continue;
         }
-        if let Err(error) = validate_name(&row.new_name) {
+        if let Err(error) = check_new_name(&row.item.uri, &row.new_name) {
             row.conflict = Some(BulkConflict::Invalid(error.to_string()));
             continue;
         }
         if windows_names && has_windows_forbidden_character(&row.new_name) {
-            row.conflict = Some(BulkConflict::Invalid(crate::i18n::gettext(
-                "A file name can't contain any of the following characters: \\ / : * ? \" < > |",
-            )));
+            row.conflict = Some(BulkConflict::Invalid(forbidden_character_in_name().to_string()));
             continue;
         }
         let folder = folder_of(&row.item.uri);
@@ -674,7 +672,7 @@ struct Pending {
 fn check_new_names(renames: &[BulkRename]) -> Result<(), OpsError> {
     let mut targets = HashSet::new();
     for rename in renames {
-        validate_name(&rename.new_name)?;
+        check_new_name(&rename.uri, &rename.new_name)?;
         if !targets.insert((folder_of(&rename.uri), rename.new_name.clone())) {
             return Err(OpsError::failed(crate::i18n::gettext(
                 "Two items would get the same name.",
@@ -1037,6 +1035,17 @@ mod tests {
         let linux = invalid.preview(&items[..1], &existing, false).expect("valid");
         assert!(matches!(windows.rows[0].conflict, Some(BulkConflict::Invalid(_))));
         assert_eq!(linux.rows[0].conflict, None);
+        // A colon only on a share, with either rule for names.
+        let colon = BulkRenamePlan {
+            template: "12:30".to_owned(),
+            ..BulkRenamePlan::default()
+        };
+        let mut shared = item("a.txt", false);
+        shared.uri = "smb://nas.example/Projects/a.txt".to_owned();
+        let shared = colon.preview(&[shared], &existing, false).expect("valid");
+        let local = colon.preview(&items[..1], &existing, false).expect("valid");
+        assert!(matches!(shared.rows[0].conflict, Some(BulkConflict::Invalid(_))));
+        assert_eq!(local.rows[0].conflict, None);
     }
 
     /// parity: OPS-053, OPS-029

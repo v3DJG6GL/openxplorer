@@ -22,7 +22,7 @@ use remote::normalise_remote_url;
 pub use remote::without_user;
 
 use super::device_uri::DeviceUriMatch;
-use super::names::separator_in_name;
+use super::names::share_name_refusal;
 use super::parts::{split_location, split_scheme, split_url, LocationKind, LocationParts};
 use super::text::{
     contains_python_space, has_control_character, normalise_posix_path, python_strip, quote_component,
@@ -234,16 +234,20 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
 ///
 /// # Errors
 ///
-/// As [`normalise`], and for an escaped backslash in an `smb:` URI: it was
-/// part of a name, but SMB separates folders with it, so the address leads
-/// to another item.
+/// As [`normalise`], and for an escaped backslash or a colon in the path of
+/// an `smb:` URI: it was part of a name, but on a share the address leads
+/// to another item ([`share_name_refusal`]).
 pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     if let Some(canonical) = plain_file_uri(uri) {
         return Ok(canonical);
     }
-    let is_smb = split_scheme(uri).is_some_and(|(scheme, _)| scheme == "smb");
-    if is_smb && (uri.contains("%5C") || uri.contains("%5c")) {
-        return Err(separator_in_name());
+    let smb_path = split_scheme(uri)
+        .filter(|(scheme, _)| scheme == "smb")
+        .and_then(|(_, rest)| rest.trim_start_matches('/').split_once('/'))
+        // Unescaped, a backslash is a typed separator.
+        .and_then(|(_, path)| glib::Uri::unescape_bytes(&path.replace('\\', "/"), None).ok());
+    if let Some(refusal) = smb_path.and_then(|path| share_name_refusal(&path)) {
+        return Err(refusal);
     }
     normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
 }
@@ -1032,5 +1036,24 @@ mod tests {
         for uri in ["file:///home/oxtest/a%5Cb", "sftp://build.example/srv/a%5Cb"] {
             assert_eq!(require_item_uri(uri).as_deref(), Ok(uri));
         }
+    }
+
+    /// On a share `a:b` leads to a part of the file `a`, never to an item.
+    /// A port is no part of a name.
+    ///
+    /// parity: OPS-035
+    #[test]
+    fn a_colon_in_an_items_name_never_leads_to_another_item_on_a_share() {
+        for uri in [
+            "smb://nas.example/Projects/12:30.txt",
+            "smb://nas.example/Projects/a%3Ab",
+            "SMB://nas.example/Projects/a%3a/c.txt",
+        ] {
+            assert!(normalise_item(uri).is_err(), "{uri}");
+        }
+        let with_port = "smb://nas.example:4450/Projects/a.txt";
+        assert_eq!(normalise_item(with_port).as_deref(), Ok(with_port));
+        let local = "file:///home/oxtest/12:30.txt";
+        assert!(normalise_item(local).is_ok());
     }
 }

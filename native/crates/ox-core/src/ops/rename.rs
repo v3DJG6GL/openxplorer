@@ -19,7 +19,7 @@ use super::error::OpsError;
 use super::undo::UndoRecord;
 use crate::gio_node::GioNode;
 use crate::location::{require_item_uri, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, SourceChange, TransferError};
+use crate::transfer::{child_node, staging_name, Cancellation, Node, SourceChange, TransferError};
 
 /// A finished rename.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +69,16 @@ pub async fn rename_item(
     on_worker(move || rename_item_blocking(&uri, &new_name, &context)).await
 }
 
+/// Refuses `name` for the item at `uri` when it is not valid, or leads
+/// elsewhere on the item's share.
+pub(super) fn check_new_name(uri: &str, name: &str) -> Result<(), OpsError> {
+    validate_name(name)?;
+    if let Some(folder) = GioNode::new(uri).parent() {
+        child_node(folder.as_ref(), name)?;
+    }
+    Ok(())
+}
+
 /// [`rename_item`] on the calling thread.
 pub(super) fn rename_item_blocking(
     uri: &str,
@@ -85,7 +95,7 @@ pub(super) fn rename_item_blocking(
             "Cannot rename a filesystem root.",
         )));
     };
-    let destination = folder.child(new_name.as_ref());
+    let destination = child_node(folder.as_ref(), new_name)?;
     let renamed = RenamedItem {
         original_uri: source.uri(),
         uri: destination.uri(),

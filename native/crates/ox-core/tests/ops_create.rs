@@ -18,9 +18,10 @@ use std::path::Path;
 
 use ox_core::location::ItemKind;
 use ox_core::ops::{
-    create_from_template, create_item, create_numbered_document, create_numbered_from_template,
-    list_templates, BuiltinTemplate, NewDocument, NewFromTemplate, OperationContext, OpsError, Template,
-    TemplateId, UndoRecord, MAX_TEMPLATE_BYTES, MAX_USER_TEMPLATES,
+    create_folder_path, create_from_template, create_item, create_numbered_document,
+    create_numbered_from_template, list_templates, rename_bulk, rename_item, BatchItem, BatchRename,
+    BuiltinTemplate, BulkRename, NewDocument, NewFromTemplate, NumberedRename, OperationContext, OpsError,
+    Template, TemplateId, UndoRecord, MAX_TEMPLATE_BYTES, MAX_USER_TEMPLATES,
 };
 
 use fifo::make_fifo;
@@ -650,4 +651,64 @@ fn a_numbered_template_copy_takes_the_next_free_name() {
     );
     assert_eq!(fs::read(target.join("Letter (2).odt")).unwrap(), b"letter");
     assert_eq!(names_in(&target), ["Letter (2).odt", "Letter.odt"]);
+}
+
+/// A share would make a hidden part of the file `12` of a new `12:30`, so
+/// the name is refused before the share is asked for anything, for a new
+/// folder, for each folder of a path, for a new document and for a rename
+/// of one item or of several. On a local disk it is an ordinary name.
+///
+/// parity: OPS-008, XFER-028
+#[test]
+fn a_new_name_with_a_colon_is_refused_on_a_share() {
+    let refusal = "A file name can't contain any of the following characters: \\ / : * ? \" < > |";
+    let refusal = OpsError::Failed(refusal.into());
+    let context = OperationContext::default();
+    let share = "smb://nas.example/Projects";
+    let item = |name: &str| BatchItem {
+        uri: format!("{share}/{name}"),
+        name: name.into(),
+        is_dir: false,
+    };
+    for name in ["12:30", "a:", "a:b:$DATA"] {
+        for kind in [ItemKind::Folder, ItemKind::File] {
+            let created = block_on(create_item(share, name, kind, &context));
+            assert_eq!(created, Err(refusal.clone()), "{name}");
+        }
+        let path = block_on(create_folder_path(share, &["Plans", name], &context));
+        assert_eq!(path, Err(refusal.clone()), "{name}");
+        let renamed = block_on(rename_item(&item("a.txt").uri, name, &context));
+        assert_eq!(renamed.map(drop), Err(refusal.clone()), "{name}");
+        let batch = BatchRename {
+            items: vec![item("a.txt")],
+            pattern: name.into(),
+            first_number: 1,
+        };
+        assert_eq!(batch.new_names(), Err(refusal.clone()), "{name}");
+        let numbered = NumberedRename {
+            items: vec![item("a.txt"), item("b.txt")],
+            name: name.into(),
+            edited_name: "a.txt".into(),
+            edited_is_dir: false,
+        };
+        assert_eq!(numbered.base_name(), Err(refusal.clone()), "{name}");
+        let document = block_on(create_numbered_document(
+            share,
+            name,
+            NewDocument::ALL[0],
+            &context,
+        ));
+        assert_eq!(document, Err(refusal.clone()), "{name}");
+        let renames = [BulkRename {
+            uri: item("a.txt").uri,
+            name: "a.txt".into(),
+            new_name: name.into(),
+        }];
+        let renamed = block_on(rename_bulk(&renames, &context));
+        assert_eq!(renamed.map(drop), Err(refusal.clone()), "{name}");
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let local = file_uri(temp.path());
+    assert!(block_on(create_item(&local, "12:30", ItemKind::Folder, &context)).is_ok());
+    assert_eq!(names_in(temp.path()), ["12:30"]);
 }

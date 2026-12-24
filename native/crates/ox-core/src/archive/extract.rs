@@ -52,7 +52,7 @@ use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::location::{is_smb_server, normalise, validate_name};
 use crate::transfer::{
-    Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
+    child_node, Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
 use plan::{plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::is_staging_name;
@@ -359,12 +359,12 @@ impl ZipExtractor {
         // ARC-012: the new folder's name is one plain path component.
         let folder_name = validate_name(folder_name)?;
         let folder = (self.factory)(destination_uri)?;
+        let new_folder = child_node(folder.as_ref(), folder_name)?;
         // ARC-012: `info` does not follow links, so a link to a folder is
         // refused too.
         if folder.info(Some(cancel))?.kind != NodeKind::Directory {
             return Err(ArchiveError::NotARealFolder);
         }
-        let new_folder = folder.child(OsStr::new(folder_name));
         self.check_writable(&new_folder.uri())?;
         // ARC-012: an existing file, folder or dangling link keeps its name;
         // nothing is ever merged into it.

@@ -495,7 +495,7 @@ impl TransferEngine {
         // XFER-028: what the destination's file system can hold.
         let mut filesystem = folder.filesystem(Some(cancel)).unwrap_or_default();
         self.unstorable.start_run(
-            StorageRules::of(filesystem.kind.as_deref()),
+            StorageRules::of(filesystem.kind.as_deref()).in_folder(folder.as_ref()),
             filesystem.id.clone(),
         );
         // Walking folders on a share can take a while: say so once, as

@@ -15,11 +15,10 @@
 
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
-use super::rename::rename_item_blocking;
+use super::rename::{check_new_name, rename_item_blocking};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
-use crate::location::validate_name;
 use crate::transfer::TransferMode;
 
 /// The character the number replaces.
@@ -79,8 +78,8 @@ impl BatchRename {
                 format!("{stem}{}", extension_of(item))
             })
             .collect();
-        for name in &names {
-            validate_name(name)?;
+        for (item, name) in self.items.iter().zip(&names) {
+            check_new_name(&item.uri, name)?;
         }
         let mut sorted = names.clone();
         sorted.sort();

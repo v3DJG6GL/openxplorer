@@ -2,7 +2,7 @@
 //! Items the destination's file system cannot store (XFER-028): names with
 //! characters FAT, exFAT and NTFS forbid, names Windows cannot use there
 //! (a device name such as `CON` or `nul.txt`, or a dot or space at the
-//! end), names with a backslash on an SMB share, and symbolic links on FAT
+//! end), names with a backslash or a colon on an SMB share, and symbolic links on FAT
 //! and exFAT. The engine asks the app about each one, as KIO's
 //! `handleMsdosFsQuirks` asks Dolphin's user: "Replace invalid characters"
 //! (with `_`), "Replace all", "Skip", "Skip all" or "Cancel". Without a
@@ -124,7 +124,7 @@ impl Unstorable {
     pub(crate) fn start_item(&mut self, source: &dyn Node, cancel: &Cancellation) {
         self.skipped = 0;
         self.renamed = false;
-        // A name on an `smb://` share has no backslash, so an item there
+        // A name on an `smb://` share has neither, so an item there
         // needs no question, which would cost round trips.
         let restricts = self.rules.restricts_names || (self.rules.is_smb_share && !source.is_on_share());
         self.same_filesystem = restricts

@@ -86,9 +86,27 @@ pub fn validate_name(name: &str) -> Result<&str, LocationError> {
 
 /// The refusal of a name that a folder separator or a control character is
 /// part of.
-pub(crate) fn separator_in_name() -> LocationError {
+fn separator_in_name() -> LocationError {
     LocationError::new(crate::i18n::gettext(
         "A name cannot contain slashes or control characters.",
+    ))
+}
+
+/// Why no item on an SMB share can be called `name`, whatever its server:
+/// the address would lead to another item. SMB separates folders with a
+/// backslash, and takes `a:b` for the stream `b` of the file `a`, which
+/// some servers store out of sight and others refuse.
+pub(crate) fn share_name_refusal(name: &[u8]) -> Option<LocationError> {
+    if name.contains(&b'\\') {
+        return Some(separator_in_name());
+    }
+    name.contains(&b':').then(forbidden_character_in_name)
+}
+
+/// The refusal of a name with one of [`WINDOWS_FORBIDDEN_CHARACTERS`].
+pub(crate) fn forbidden_character_in_name() -> LocationError {
+    LocationError::new(crate::i18n::gettext(
+        "A file name can't contain any of the following characters: \\ / : * ? \" < > |",
     ))
 }
 

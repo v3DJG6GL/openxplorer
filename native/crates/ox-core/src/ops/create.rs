@@ -11,6 +11,7 @@ use gio::prelude::*;
 
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
+use super::recycle_bin::target_in;
 use super::run_transfer::{gio_transfer_engine, TransferOutcome};
 use super::undo::{MovedItem, Operation as UndoOperation, UndoRecord};
 use crate::location::{is_smb_server, normalise, require_item_uri, validate_name, ItemKind};
@@ -96,6 +97,12 @@ fn create_folder_path_blocking(
     let (last, earlier) = names
         .split_last()
         .ok_or_else(|| OpsError::failed(crate::i18n::gettext("Type a name for the new folder.")))?;
+    // Before the first of them is created.
+    let folder = gio::File::for_uri(folder_uri);
+    for name in names {
+        validate_name(name)?;
+        target_in(&folder, name)?;
+    }
     let mut parent = folder_uri.to_owned();
     let mut first = None;
     let mut created = None;
@@ -388,7 +395,7 @@ pub(super) fn create_item_blocking(
     let folder_uri = normalise(folder_uri)?;
     context.protection.check(&folder_uri)?;
     context.cancel.check()?;
-    let item = gio::File::for_uri(&folder_uri).child(name);
+    let item = target_in(&gio::File::for_uri(&folder_uri), name)?;
     create_exclusively(&item, kind, context).map_err(|error| name_taken_or(error, name))?;
     Ok(CreatedItem {
         uri: item.uri().to_string(),

@@ -40,7 +40,8 @@ pub trait Provider: Send + Sync + 'static {
     }
 
     /// [`Node::is_on_share`]: `false` by default. A share reads a backslash
-    /// in a name as a separator ([`Node::child`]), as SMB does.
+    /// in a name as a separator and `a:b` as a part of the file `a`
+    /// ([`Node::child`]), as SMB does.
     fn is_on_share(&self, node: &LocalNode) -> bool {
         self.base().is_some_and(|base| base.is_on_share(node))
     }

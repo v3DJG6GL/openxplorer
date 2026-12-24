@@ -71,12 +71,12 @@ pub use classify::{is_network_filesystem, is_smb_share_root, smb_share_of};
 pub use cloud_names::{names_items_by_id, remember_cloud_name, unnamed_cloud_folders};
 pub use display::{crumb_divider, device_root, parent_location, same_location, DeviceLabel, LocationContext};
 pub use drive_letters::{mapped_drive_location, without_drive_letter};
-pub(crate) use names::separator_in_name;
 pub use names::{
     ends_like_windows_drops, fitted_name, has_windows_forbidden_character, is_reserved_device_name,
     kept_both_name, name_with_copy_marker, new_copy_name, safe_label, validate_name, ItemKind,
     MAX_LABEL_CHARS, WINDOWS_FORBIDDEN_CHARACTERS,
 };
+pub(crate) use names::{forbidden_character_in_name, share_name_refusal};
 pub use normalise::{
     file_uri, is_smb_server, normalise, normalise_item, normalise_location, require_item_uri, require_share,
     typed_local_path, without_user,

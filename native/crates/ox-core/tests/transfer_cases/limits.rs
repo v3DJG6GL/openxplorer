@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -685,4 +685,160 @@ fn a_transfer_within_one_share_asks_nothing_about_names() {
     let result = case.fixture.run(&mut engine, &[&item], request);
     assert!(result.errors.is_empty(), "{result:?}");
     assert!(!provider.asked.lock().unwrap().contains(&item));
+}
+
+/// Local names a share takes for a part of the file named before the
+/// colon, and the name each gets there.
+const COLON_NAMES: [(&str, &str); 3] = [
+    ("12:30.txt", "12_30.txt"),
+    ("notes:", "notes_"),
+    ("a:b:$DATA", "a_b_$DATA"),
+];
+
+impl ShareFixture {
+    /// Fills `folder` with the files of [`COLON_NAMES`].
+    fn write_colon_names(folder: &Path) -> [PathBuf; 3] {
+        COLON_NAMES.map(|(name, _)| {
+            write(&folder.join(name), "mine");
+            folder.join(name)
+        })
+    }
+}
+
+/// A share never stores a colon as part of a name: the item is asked about
+/// before it is written, alone and inside a folder, and lands whole under a
+/// storable name. The files its address leads to are neither changed nor
+/// made.
+///
+/// parity: XFER-028
+#[test]
+fn a_colon_in_a_name_is_replaced_on_a_share_and_never_becomes_a_part_of_another_file() {
+    for policy in ConflictPolicy::ALL {
+        for (moves, inside) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = ShareFixture::new();
+            let sources = if inside {
+                let folder = case.fixture.source_folder.join("album");
+                fs::create_dir(&folder).unwrap();
+                ShareFixture::write_colon_names(&folder);
+                write(&folder.join("fine.txt"), "fine");
+                vec![folder]
+            } else {
+                write(&case.folder.join("12"), "theirs");
+                ShareFixture::write_colon_names(&case.fixture.source_folder).to_vec()
+            };
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let questions = Arc::clone(&asked);
+            let mut engine = case
+                .fixture
+                .engine(case.share(true))
+                .with_copy_workers(4)
+                .with_move_by_copying_question(|_| true)
+                .with_unstorable_question(move |item| {
+                    questions.lock().unwrap().push(item.name.clone());
+                    UnstorableAnswer::Replace
+                });
+            let request = if moves {
+                Request::MoveInto(&case.folder, policy)
+            } else {
+                Request::CopyInto(&case.folder, policy)
+            };
+            let paths: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+
+            let result = case.fixture.run(&mut engine, &paths, request);
+
+            let context = format!("{request:?}, inside {inside}: {result:?}");
+            assert!(result.errors.is_empty(), "{context}");
+            let mut asked = asked.lock().unwrap().clone();
+            asked.sort();
+            assert_eq!(asked, ["12:30.txt", "a:b:$DATA", "notes:"], "{context}");
+            let (landed, other) = if inside {
+                (case.folder.join("album"), "fine.txt")
+            } else {
+                (case.folder.clone(), "12")
+            };
+            for (_, stored) in COLON_NAMES {
+                assert_eq!(read(&landed.join(stored)), "mine", "{context}");
+            }
+            let mut names = COLON_NAMES.map(|(_, stored)| stored).to_vec();
+            names.push(other);
+            names.sort_unstable();
+            assert_eq!(list(&landed), names, "nothing else: {context}");
+            assert_eq!(read(&landed.join(other)), if inside { "fine" } else { "theirs" });
+            assert!(sources.iter().all(|source| source.exists() != moves), "{context}");
+        }
+    }
+}
+
+/// Left out, by the user's answer or because nothing asks, an item with a
+/// colon in its name stays where it is, and nothing is written for it.
+///
+/// parity: XFER-028
+#[test]
+fn a_file_with_a_colon_in_its_name_that_is_left_out_of_a_share_stays() {
+    for answer in [None, Some(UnstorableAnswer::Skip)] {
+        for moves in [false, true] {
+            let case = ShareFixture::new();
+            let folder = case.fixture.source_folder.join("album");
+            fs::create_dir(&folder).unwrap();
+            ShareFixture::write_colon_names(&folder);
+            write(&folder.join("fine.txt"), "fine");
+            let alone = case.fixture.source_folder.join("12:30.txt");
+            write(&alone, "mine");
+            let mut engine = case
+                .fixture
+                .engine(case.share(true))
+                .with_copy_workers(4)
+                .with_move_by_copying_question(|_| true);
+            if let Some(answer) = answer {
+                engine = engine.with_unstorable_question(move |_| answer);
+            } else {
+                engine = engine.with_failure_question(|_| FailureAnswer::Skip);
+            }
+            let request = if moves {
+                Request::MoveInto(&case.folder, ConflictPolicy::Skip)
+            } else {
+                Request::CopyInto(&case.folder, ConflictPolicy::Skip)
+            };
+
+            let result = case.fixture.run(&mut engine, &[&alone, &folder], request);
+
+            assert_eq!(list(&case.folder), ["album"], "{result:?}");
+            assert_eq!(list(&case.folder.join("album")), ["fine.txt"], "{result:?}");
+            assert_eq!(read(&alone), "mine");
+            for (name, _) in COLON_NAMES {
+                assert_eq!(read(&folder.join(name)), "mine", "{result:?}");
+            }
+            if answer.is_none() {
+                assert!(
+                    result.errors[0].contains("can't contain any of the following characters"),
+                    "{result:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A kernel mount stores a colon, so nothing is asked about one there.
+///
+/// parity: XFER-028
+#[test]
+fn a_kernel_mount_of_a_share_takes_a_colon_unasked() {
+    let case = ShareFixture::new();
+    let share = Share {
+        root: case.fixture.destination_folder.clone(),
+        named: true,
+        asked: Mutex::default(),
+    };
+    let sources = ShareFixture::write_colon_names(&case.fixture.source_folder);
+    let mut engine = case
+        .fixture
+        .engine(Arc::new(MountedShare(share)))
+        .with_unstorable_question(|item| panic!("asked about {item:?}"));
+
+    let request = Request::CopyInto(&case.folder, ConflictPolicy::Skip);
+    let paths = sources.each_ref().map(PathBuf::as_path);
+    let result = case.fixture.run(&mut engine, &paths, request);
+
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(list(&case.folder), ["12:30.txt", "a:b:$DATA", "notes:"]);
 }

@@ -20,7 +20,7 @@ use super::batch_rename::BatchItem;
 use super::context::{on_worker, OperationContext};
 use super::create::name_taken_or;
 use super::error::OpsError;
-use super::rename::rename_item_blocking;
+use super::rename::{check_new_name, rename_item_blocking};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
@@ -84,7 +84,7 @@ impl NumberedRename {
         // The largest number the items take when none is skipped.
         let last = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
         for item in &self.items {
-            validate_name(&numbered_name(base, last, item))?;
+            check_new_name(&item.uri, &numbered_name(base, last, item))?;
         }
         Ok(base.to_owned())
     }
