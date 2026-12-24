@@ -86,13 +86,6 @@ impl SevenEntry {
             entry.has_windows_attributes = true;
             entry.windows_attributes = attributes;
         }
-        // sevenz-rust2 0.20.2 writes the anti-item flag inverted: an entry
-        // without data that is *not* an anti-item is marked as one, and
-        // every reader then drops it. Setting the flag keeps the record out
-        // of the header, as the app's writer does
-        // (`create/seven_zip_writer.rs`); the writer reads it only for
-        // entries without data.
-        entry.is_anti_item = true;
         entry
     }
 }
