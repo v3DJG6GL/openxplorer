@@ -379,6 +379,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // the Create archive dialog, both off in Pure Windows mode.
         "Ask for a password when compressing to ZIP or 7z",
         "Compress to opens the Create archive dialog",
+        // The app stays loaded after its last window, as Windows
+        // Explorer always runs (PERF-009).
+        "Keep OpenXplorer ready",
     ];
     for title in added_since {
         settings.row(title);
@@ -450,6 +453,8 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
         "the bubble is a surface of its own"
     );
     assert!(!info.is_open());
+    // The page scrolls to what the keyboard reaches once it is laid out.
+    crate::test_support::harness::wait_for_frames(&settings.test.window, 3);
 
     // Focus moved by the app, not the keyboard, opens nothing.
     settings.test.window.set_focus_visible(false);
@@ -671,6 +676,9 @@ fn a_bubble_closes_when_its_page_is_left() {
         .filter_map(Result::ok)
         .find_map(|controller| controller.downcast::<gtk::EventControllerMotion>().ok())
         .expect("the ⓘ follows the pointer");
+    // The pointer only reaches what is on screen.
+    settings.page.scroll_to(info.widget().upcast_ref());
+    crate::test_support::harness::wait_for_frames(&settings.test.window, 3);
     motion.emit_by_name::<()>("enter", &[&5.0_f64, &5.0_f64]);
     wait_until("the bubble to open on hover", || info.is_open());
 
