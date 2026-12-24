@@ -453,7 +453,7 @@ impl FileCell {
     /// The custom icon or preview the cell shows, for tests.
     #[cfg(test)]
     pub(crate) fn shown_preview(&self) -> Option<gdk::Texture> {
-        let picture = &self.imp().custom_icon;
+        let picture = self.imp().custom_icon.get()?;
         picture
             .is_visible()
             .then(|| picture.paintable().and_downcast::<gdk::Texture>())
