@@ -6,7 +6,7 @@
 //! Tests run on GTK's test thread (`#[gtk::test]`), which owns the default
 //! main context, so waiting means iterating that context here.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio, glib, gsk};
 use ox_core::location::file_uri;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{Settings, Theme};
@@ -490,16 +490,19 @@ impl TestWindow {
     }
 
     /// Saves `update` to the settings file, as another process would, and
-    /// waits until the window follows it.
+    /// waits until the window follows it. Only the preferences `update`
+    /// sets are waited for: a save still under way, such as a folder's
+    /// view remembered as it changed, may change others meanwhile.
     pub(crate) fn change_preferences(&self, update: &ox_core::settings::PreferencesUpdate) {
-        let mut wanted = self.context.settings_data().preferences;
-        wanted.apply(update);
         Settings::open(self.settings_directory())
             .update_preferences(update)
             .expect("the settings file takes the change");
         self.context.reload_settings();
         wait_until("the window to follow the settings", || {
-            self.context.settings_data().preferences == wanted
+            let preferences = self.context.settings_data().preferences;
+            let mut followed = preferences.clone();
+            followed.apply(update);
+            followed == preferences
         });
         settle();
     }
@@ -814,6 +817,26 @@ pub(crate) fn wait_for_frames(window: &impl IsA<gtk::Widget>, count: u32) {
         }
     });
     wait_until("the window to draw", || frames.get() >= count);
+}
+
+/// What `window` draws now, from its outer edge, at the `size` asked for its
+/// paintable. A window asked to resize has nothing to draw until its next
+/// frame lays it out, so that frame is waited for: measure widgets after
+/// this, not before.
+pub(crate) fn drawn_window(
+    window: &impl IsA<gtk::Widget>,
+    size: impl Fn(&gtk::WidgetPaintable) -> (f64, f64),
+) -> gsk::RenderNode {
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let drawn = RefCell::new(None);
+    wait_until("the window to be drawable", || {
+        let snapshot = gtk::Snapshot::new();
+        let (width, height) = size(&paintable);
+        paintable.snapshot(&snapshot, width, height);
+        drawn.replace(snapshot.to_node());
+        drawn.borrow().is_some()
+    });
+    drawn.take().expect("the window was drawn")
 }
 
 /// `label` as it reads, without the underscore that marks a control's

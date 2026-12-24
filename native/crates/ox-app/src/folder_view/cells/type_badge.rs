@@ -181,8 +181,7 @@ impl TypeBadge {
         pieces.frame.is_visible().then(|| pieces.icon.is_visible())
     }
 
-    /// The badge's widget once built, for tests.
-    #[cfg(test)]
+    /// The badge's widget once built.
     pub(super) fn widget(&self) -> Option<&gtk::Widget> {
         self.0.get().map(|pieces| pieces.frame.upcast_ref())
     }
