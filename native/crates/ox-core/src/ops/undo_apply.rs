@@ -432,11 +432,11 @@ fn move_back(engine: &mut TransferEngine, items: &[MovedItem], context: &Operati
 /// Removes from `part` the items it skipped because their name is taken
 /// in `folder_uri` and returns them; an item skipped for another reason,
 /// as a name the destination cannot store that the user chose to skip,
-/// stays skipped.
+/// stays skipped. One whose name cannot be looked up is asked about too.
 fn take_blocked(part: &mut TransferResult, folder_uri: &str, context: &OperationContext) -> Vec<String> {
     let (blocked, skipped): (Vec<String>, Vec<String>) = std::mem::take(&mut part.skipped)
         .into_iter()
-        .partition(|uri| name_is_taken(folder_uri, &GioNode::new(uri).name(), context));
+        .partition(|uri| name_is_taken(folder_uri, &GioNode::new(uri).name(), context).unwrap_or(true));
     part.skipped = skipped;
     blocked
 }
@@ -447,14 +447,26 @@ fn take_blocked(part: &mut TransferResult, folder_uri: &str, context: &Operation
 /// waiting on a slow or disconnected server, as it stops the rest of the
 /// Undo; a look cancelled finds nothing, and the Undo then ends as
 /// cancelled.
-fn name_is_taken(folder_uri: &str, name: &std::ffi::OsStr, context: &OperationContext) -> bool {
+///
+/// # Errors
+///
+/// As [`StoredNames::alike`](crate::transfer::StoredNames::alike): the name
+/// is not known to be free.
+fn name_is_taken(
+    folder_uri: &str,
+    name: &std::ffi::OsStr,
+    context: &OperationContext,
+) -> Result<bool, OpsError> {
     let folder = GioNode::new(folder_uri);
-    let alike = || context.stored_names.alike(&folder, name, &context.cancel);
-    gio::File::for_uri(folder_uri).child(name).query_file_type(
+    let found = gio::File::for_uri(folder_uri).child(name).query_file_type(
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         Some(context.cancellable()),
-    ) != gio::FileType::Unknown
-        || alike().is_ok_and(|item| item.is_some())
+    ) != gio::FileType::Unknown;
+    Ok(found
+        || context
+            .stored_names
+            .alike(&folder, name, &context.cancel)?
+            .is_some())
 }
 
 /// Moves the item at `uri` back into `folder_uri` as `name`, asking
@@ -476,14 +488,14 @@ fn move_back_asking(
         more_items,
     };
     let attempt = || {
-        if name_is_taken(folder_uri, name, context) {
+        if name_is_taken(folder_uri, name, context)? {
             return Err(name_taken_on_undo(&name.to_string_lossy(), uri, folder_uri));
         }
         let part = engine
             .run_renamed(TransferMode::Move, folder_uri, uri, name, &context.cancel)
             .unwrap_or_else(|error| failed_request(&error.into(), context));
         // Taken in the moment between the look and the move.
-        if part.skipped.iter().any(|skipped| skipped == uri) && name_is_taken(folder_uri, name, context) {
+        if part.skipped.iter().any(|skipped| skipped == uri) && name_is_taken(folder_uri, name, context)? {
             return Err(name_taken_on_undo(&name.to_string_lossy(), uri, folder_uri));
         }
         Ok(part)

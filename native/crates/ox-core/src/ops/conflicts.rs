@@ -364,10 +364,7 @@ impl Scanner<'_> {
             return Ok(());
         }
         let stored_names = &self.scan.stored_names;
-        let alike = unless_cancelled(cancel, || stored_names.alike(folder, &name, cancel))?;
-        // A folder that cannot be listed is asked about when the item goes
-        // in: the engine takes no name for free there either.
-        let alike = alike.unwrap_or_default();
+        let alike = unless_cancelled(cancel, || stored_names.alike(folder, &name, cancel))??;
         let existing = folder.item(&alike.map_or(name, |alike| alike.name()));
         // OPS-027: a query the user cancelled answers "free", and "no
         // conflicts" starts the copy at once, so it must not count.

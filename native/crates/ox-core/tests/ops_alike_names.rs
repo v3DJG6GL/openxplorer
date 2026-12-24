@@ -447,3 +447,40 @@ fn a_folder_that_cannot_be_listed_gets_no_lifted_folder() {
     let tried = |call: &DeviceCall| matches!(call, DeviceCall::Move { to, .. } if to.ends_with("/photos"));
     assert!(!phone.calls().iter().any(tried), "{:?}", phone.calls());
 }
+
+/// A listing that fails stops the check: with no question about an item,
+/// it would be skipped without a word.
+///
+/// parity: OPS-026, OPS-027
+#[test]
+fn a_check_stops_where_the_folder_cannot_be_listed() {
+    let phone = phone(&["Album/Photo.JPG", "In/photo.jpg"]);
+    phone.refuse_next_listing("Album");
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Move,
+        &[phone.uri("In/photo.jpg")],
+        &phone.uri("Album"),
+        &Cancellation::new(),
+    ));
+    assert!(matches!(scan, Err(OpsError::Failed(_))), "{scan:?}");
+}
+
+/// Undo takes no name for free in a folder that cannot be listed.
+///
+/// parity: OPS-041, OPS-042
+#[test]
+fn undo_leaves_an_item_whose_folder_cannot_be_listed() {
+    let server = FakeDevice::ftp();
+    server.add_file("Album/a.jpg");
+    server.add_file("In/photo%20(2).jpg");
+    server.refuse_next_listing("Album");
+    let record = UndoRecord::Move {
+        items: vec![ox_core::ops::MovedItem {
+            original_uri: server.uri("Album/photo.jpg"),
+            moved_uri: server.uri("In/photo%20(2).jpg"),
+        }],
+    };
+    let undone = block_on(reverse(&record, &OperationContext::default(), |_| {})).expect("an undo");
+    assert_eq!(undone.result.errors.len(), 1, "{:?}", undone.result);
+    assert_eq!(server.calls(), []);
+}
