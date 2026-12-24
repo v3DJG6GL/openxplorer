@@ -51,7 +51,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::entry::Entry;
-use ox_core::location::{is_server_location, is_smb_share_root};
+use ox_core::location::is_server_location;
 use ox_core::network::local_path;
 use ox_core::settings::BookmarkRequest;
 
@@ -661,10 +661,9 @@ impl BrowserWindow {
     /// drive This PC lists.
     fn drags_mapped_share(&self) -> bool {
         let outgoing = self.imp().outgoing_drag.borrow();
-        let uris = outgoing
-            .as_ref()
-            .map_or(&[][..], |drag| drag.payload.uris.as_slice());
-        uris.iter().all(|uri| is_smb_share_root(uri)) && !self.split_drives(uris).drives.is_empty()
+        outgoing.as_ref().is_some_and(|OutgoingDrag { payload, .. }| {
+            payload.is_whole_shares() && !self.split_drives(&payload.uris).drives.is_empty()
+        })
     }
 
     /// What dragging the sidebar's folder at `uri` offers: a server or a
@@ -772,8 +771,8 @@ impl BrowserWindow {
     }
 
     /// Dims the dragged items, resets type-to-select, pauses clicks and
-    /// warns about items without a local path (`markNativeFileDrag`); the
-    /// drag, or `None` when none is prepared.
+    /// warns about items inside a share without a local path
+    /// (`markNativeFileDrag`); the drag, or `None` when none is prepared.
     pub(super) fn show_file_drag_feedback(&self) -> Option<OutgoingDrag> {
         let outgoing = self.imp().outgoing_drag.borrow().clone()?;
         self.reset_typeahead();
@@ -784,7 +783,8 @@ impl BrowserWindow {
         DRAGGED_PINS.with(|pins| pins.borrow_mut().clone_from(&outgoing.pins));
         self.quiet_tooltips_for_drag();
         self.folder_pane().owners().show_dragged_items(dragged);
-        if outgoing.payload.remote_only > 0 {
+        // Not for whole shares, which go to Quick access or as a link.
+        if outgoing.payload.remote_only > 0 && !outgoing.payload.is_whole_shares() {
             self.show_message(ox_core::i18n::gettext_static(REMOTE_ONLY_MESSAGE));
         }
         // A pin is named by its label: its address is not looked up.

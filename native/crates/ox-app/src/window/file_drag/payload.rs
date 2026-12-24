@@ -19,7 +19,8 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::entry::{pin_target, Entry, EntryKind};
 use ox_core::location::{
-    file_uri, is_remote_location, is_server_location, is_smb_location, is_smb_server, normalise, scheme,
+    file_uri, is_remote_location, is_server_location, is_smb_location, is_smb_server, is_smb_share_root,
+    normalise, scheme,
 };
 use ox_core::ops::is_recycle_bin_item;
 use ox_core::settings::BookmarkRequest;
@@ -235,6 +236,11 @@ impl DragPayload {
             text: String::new(),
             remote_only: 0,
         }
+    }
+
+    /// Whether the drag carries whole shares (or servers) and nothing else.
+    pub(super) fn is_whole_shares(&self) -> bool {
+        self.uris.iter().all(|uri| is_smb_share_root(uri))
     }
 
     /// The items' own addresses, which only this process can read: the

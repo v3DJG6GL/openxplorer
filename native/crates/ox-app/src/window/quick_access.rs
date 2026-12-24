@@ -8,7 +8,7 @@
 //! go where they were dropped (DND-014); and "Unpin from Quick access"
 //! removes only the pin (a standard folder's pin is hidden), with the
 //! Python app's messages. A dropped item that is not pinned yet must be a
-//! folder or a share, which GIO confirms off the main thread; a server or
+//! whole share, or a folder, which GIO confirms off the main thread; a server or
 //! network folder of the app's own pin-only drag is pinned as the "…"
 //! menu pins it, without GIO. The pins are saved off the main thread
 //! through the Python app's own settings file and lock; no file is moved
@@ -17,7 +17,7 @@
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{pin_target, verify_pin, EntryError};
-use ox_core::location::{normalise, same_location};
+use ox_core::location::{is_smb_share_root, normalise, same_location};
 use ox_core::places::Place;
 use ox_core::settings::{BookmarkAction, BookmarkKind, BookmarkRequest, SettingsError};
 
@@ -75,13 +75,27 @@ fn shown_pin(place: &Place) -> BookmarkRequest {
     BookmarkRequest::new(place.uri.clone(), place.label.clone())
 }
 
+/// Whether `uri`, one that [`pinnable_uris`] takes, is a whole share by
+/// its own address: not a server browser's name for one
+/// (`smb://nas/._projects`), whose real address only GIO knows.
+fn is_whole_share(uri: &str) -> bool {
+    is_smb_share_root(uri) && !uri.contains("/._")
+}
+
 /// The pin to save for the dropped `uri`: a place Quick access shows
 /// already keeps its label, and may be reordered while its share or
-/// server is away, without GIO (`verify_batch`); anything else is pinned only once GIO confirms a
-/// folder or share. Runs GIO synchronously; call it on a worker.
+/// server is away, without GIO (`verify_batch`). A whole share is a folder
+/// by definition, so one that is not mounted is pinned too, without GIO,
+/// labelled with its name as "Pin to Quick access" labels it. Anything
+/// else is pinned only once GIO confirms a folder. Runs GIO synchronously;
+/// call it on a worker.
 fn verified_pin(uri: &str, shown: &[Place]) -> Result<BookmarkRequest, EntryError> {
     if let Some(place) = shown.iter().find(|place| place.uri == uri) {
         return Ok(shown_pin(place));
+    }
+    if is_whole_share(uri) {
+        // Without a label the settings save the share's name.
+        return Ok(BookmarkRequest::new(uri, ""));
     }
     let target = verify_pin(uri, None, None::<&gio::Cancellable>)?;
     Ok(BookmarkRequest::new(target.uri, target.label))
@@ -345,5 +359,20 @@ mod tests {
             Ok(vec!["file:///home/demo/Notes".to_owned()]),
             "a local folder is pinned once GIO confirms it"
         );
+    }
+
+    /// A whole share is pinned without GIO, mounted or not; a server
+    /// browser's name for one and a folder inside a share, here on a
+    /// server that does not exist, are only pinned once GIO confirms them.
+    ///
+    /// parity: DND-014
+    #[test]
+    fn a_whole_share_needs_no_check_and_what_is_below_it_does() {
+        let share = "smb://nas.invalid/Team%20files";
+
+        assert_eq!(verified_pin(share, &[]), Ok(BookmarkRequest::new(share, "")));
+        for checked in ["smb://nas.invalid/._projects", "smb://nas.invalid/projects/Plans"] {
+            assert!(verified_pin(checked, &[]).is_err(), "{checked}");
+        }
     }
 }

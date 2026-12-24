@@ -422,18 +422,12 @@ fn pin(uri: &str, label: &str) -> (String, String) {
 }
 
 /// A window on the computer `harbornas`, which lists its two services, a
-/// shared folder `Projects` and a printer, with the pins `Alpha` and
-/// `Beta` of `fixture` and one of `Projects`, pinned already so that a
-/// drop asks GIO nothing about it. Nothing is asked of a server.
+/// shared folder that is not mounted and a printer, with the pins `Alpha`
+/// and `Beta` of `fixture`. Nothing is asked of a server.
 fn open_harbor_nas(fixture: &Fixture) -> TestWindow {
     let test = TestWindow::open(&fixture.uri());
     let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
-    let pins = [
-        (alpha.as_str(), "Alpha"),
-        (beta.as_str(), "Beta"),
-        (HARBOR_PROJECTS, "Projects"),
-    ];
-    seed_pins(&test, &pins);
+    seed_pins(&test, &[(&alpha, "Alpha"), (&beta, "Beta")]);
     test.context
         .network()
         .set_discoverer(Discoverer::finding(harbor_files()));
@@ -446,13 +440,16 @@ fn open_harbor_nas(fixture: &Fixture) -> TestWindow {
     let listed = |name: &str, target: Option<&str>| {
         let mut entry = folder_entry(name);
         entry.kind = EntryKind::Mountable;
-        entry.uri = format!("smb://harbornas.local/{name}");
+        entry.uri = target.map_or_else(|| format!("smb://harbornas.local/{name}"), str::to_owned);
         entry.is_virtual = true;
         entry.is_dir = target.is_some();
         entry.target_uri = target.map(str::to_owned);
         entry
     };
-    let rows: [Entry; 2] = [listed("Projects", Some(HARBOR_PROJECTS)), listed("Printer", None)];
+    let rows: [Entry; 2] = [
+        listed(TEAM_FILES, Some(HARBOR_TEAM_FILES)),
+        listed("Printer", None),
+    ];
     let store = {
         let session = test.window.imp().session.borrow();
         session.active().expect("one tab").store.clone()
@@ -464,8 +461,10 @@ fn open_harbor_nas(fixture: &Fixture) -> TestWindow {
     test
 }
 
-/// The fictional shared folder of `harbornas`.
-const HARBOR_PROJECTS: &str = "smb://harbornas.local/Projects";
+/// The name of the fictional shared folder of `harbornas`.
+const TEAM_FILES: &str = "Team Files 100%";
+/// Its address.
+const HARBOR_TEAM_FILES: &str = "smb://harbornas.local/Team%20Files%20100%25";
 
 /// A computer dragged with the real pointer from Network's list between
 /// two pins is pinned there once, with the address and label its own
@@ -510,7 +509,8 @@ fn a_computer_dragged_from_network_to_quick_access_is_pinned_there_once() {
 }
 
 /// A shared folder of a computer's list drags as its navigation pane row
-/// does, a folder for other apps too: its pin moves between two others.
+/// does, a folder for other apps too. It was never opened, and is still
+/// pinned once, as its "Pin to Quick access" pins it, without a toast.
 /// Selected with a service, which may not leave the app, both only go to
 /// Quick access and are pinned in their order, with their own names.
 ///
@@ -524,35 +524,42 @@ fn shares_and_services_dragged_from_a_computer_go_to_quick_access() {
     }
     let mut pointer = Pointer::connect();
     let test = open_harbor_nas(&fixture);
-    let content = test.window.drag_content_for(test.position_of("Projects"));
+    let content = test.window.drag_content_for(test.position_of(TEAM_FILES));
     let formats = content.expect("a share can be dragged").formats();
     assert!(
         formats.contains_type(gtk::gdk::FileList::static_type()),
         "{formats}"
     );
     test.window.end_file_drag();
-    let projects = pin(HARBOR_PROJECTS, "Projects");
+    let order = || saved_pins(&test, &[HARBOR_TEAM_FILES, &alpha, &beta]);
+    let team_files = pin(HARBOR_TEAM_FILES, TEAM_FILES);
     let (alpha_pin, beta_pin) = (pin(&alpha, "Alpha"), pin(&beta, "Beta"));
+    test.activate("pin-selected", None);
+    wait_until("the menu's pin", || order().contains(&team_files));
+    test.window.unpin(HARBOR_TEAM_FILES);
+    wait_until("the pin to go", || !order().contains(&team_files));
+    let message = test.window.shown_message();
 
-    drag_row_before_pin(&mut pointer, &test, "Projects", "Beta");
-    let order = || saved_pins(&test, &[HARBOR_PROJECTS, &alpha, &beta]);
+    drag_row_before_pin(&mut pointer, &test, TEAM_FILES, "Beta");
     wait_until("the share between the pins", || {
-        order() == [alpha_pin.clone(), projects.clone(), beta_pin.clone()]
+        order() == [alpha_pin.clone(), team_files.clone(), beta_pin.clone()]
     });
+    assert_eq!(test.context.settings_data().pins.len(), 3, "pinned once");
+    assert_eq!(test.window.shown_message(), message, "and no toast");
 
     let sftp = "sftp://harbornas.local:2222/";
     let model = test.window.folder_model();
     model.select_only(test.position_of("Harbor Files (SFTP)"));
-    model.selection().select_item(test.position_of("Projects"), false);
+    model.selection().select_item(test.position_of(TEAM_FILES), false);
     drag_row_before_pin(&mut pointer, &test, "Harbor Files (SFTP)", "Alpha");
-    let all = || saved_pins(&test, &[HARBOR_PROJECTS, sftp, &alpha, &beta]);
+    let all = || saved_pins(&test, &[HARBOR_TEAM_FILES, sftp, &alpha, &beta]);
     wait_until("both before Alpha", || all().len() == 4 && all()[2] == alpha_pin);
     let saved = all();
     let labels: Vec<&String> = saved.iter().map(|(_, label)| label).collect();
     let mut listed = test.names();
-    listed.retain(|name| ["Harbor Files (SFTP)", "Projects"].contains(&name.as_str()));
+    listed.retain(|name| ["Harbor Files (SFTP)", TEAM_FILES].contains(&name.as_str()));
     assert_eq!(labels[..2], listed.iter().collect::<Vec<_>>(), "in their order");
-    assert!(saved.contains(&projects) && saved.contains(&pin(sftp, "Harbor Files (SFTP)")));
+    assert!(saved.contains(&team_files) && saved.contains(&pin(sftp, "Harbor Files (SFTP)")));
     assert_eq!(saved[2..], [alpha_pin, beta_pin]);
     pointer.move_to(720, 500);
 }
@@ -578,9 +585,9 @@ fn a_printer_in_a_computers_list_drags_nothing_and_shows_no_toast() {
     assert_eq!(test.window.shown_message(), message);
 
     let model = test.window.folder_model();
-    model.select_only(test.position_of("Projects"));
+    model.select_only(test.position_of(TEAM_FILES));
     model.selection().select_item(test.position_of("Printer"), false);
-    let content = test.window.drag_content_for(test.position_of("Projects"));
+    let content = test.window.drag_content_for(test.position_of(TEAM_FILES));
     assert!(content.is_none(), "a printer among them refuses the drag");
     assert_eq!(test.window.shown_message(), message);
     pointer.move_to(720, 500);
