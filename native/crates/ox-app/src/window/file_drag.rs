@@ -13,8 +13,9 @@
 //! drag carries nothing for other apps, looks nothing up, and no other
 //! place of the app takes it. What the drag offers is built in
 //! [`payload`]. While the drag lasts its items are dimmed, and clicks on
-//! items are ignored from its start until shortly after its end, so the gesture never opens or reselects an item. Screen
-//! readers hear the drag start, with what it carries, and end (ACC-002).
+//! items are ignored from its start until shortly after its end, so the
+//! gesture never opens or reselects an item. Screen readers hear the drag
+//! start, with what it carries, and end (ACC-002).
 //!
 //! Escape while the button is still held calls the drag off, as in
 //! Windows 11 File Explorer, so the release that follows drops nothing
