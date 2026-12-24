@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Portal inputs keep bounded work and distinct filesystem output names.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use gio::prelude::*;
 use ox_core::integration::{
-    options_from_entries, ChooserAnswer, ChooserRequest, ChooserRequestError, MAX_LIST_ITEMS,
+    options_from_entries, ChooserAnswer, ChooserMode, ChooserRequest, ChooserRequestError, MAX_LIST_ITEMS,
 };
 
 #[test]
@@ -47,8 +47,14 @@ fn save_files_preserves_distinct_non_utf8_names() {
     let files = vec![vec![b'a', 0xff, 0], vec![b'a', 0xfe, 0]];
     let options = options_from_entries(&[("files", files.to_variant())]);
     let request = ChooserRequest::from_call("SaveFiles", "", &options).unwrap();
+    let ChooserMode::SaveFiles { names } = &request.mode else {
+        panic!("Save files");
+    };
     let (_, results) = request.reply(&ChooserAnswer::Chosen {
-        locations: vec![PathBuf::from("/srv/example-exports")],
+        locations: names
+            .iter()
+            .map(|name| Path::new("/srv/example-exports").join(name))
+            .collect(),
         filter: None,
         choices: Vec::new(),
         writable: false,

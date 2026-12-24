@@ -505,6 +505,12 @@ pub trait Node: Send + Sync {
         false
     }
 
+    /// True for a folder whose names go to an SMB server, which takes some
+    /// of them for paths: one on a share, however it is reached.
+    fn passes_names_to_share(&self) -> bool {
+        self.is_on_share()
+    }
+
     /// True when a native copy into `target_folder` keeps this item's own
     /// name whatever target name is asked for (MTP `CopyObject` within one
     /// device).

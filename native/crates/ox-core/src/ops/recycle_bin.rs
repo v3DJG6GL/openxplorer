@@ -22,7 +22,8 @@
 //!   deleted: the backend treats the insides of a trashed folder as part of
 //!   that item.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -43,8 +44,8 @@ use crate::gio_node::GioNode;
 use crate::location::TRASH_URI;
 use crate::transfer::item_label;
 use crate::transfer::{
-    child_node, Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
-    TransferResult,
+    child_node, planned_child, Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange,
+    TransferMode, TransferResult,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -428,9 +429,31 @@ fn put_back(
 /// # Errors
 ///
 /// A name that a share would take for a path, which leads to another item.
-pub(super) fn target_in(folder: &gio::File, name: &str) -> Result<gio::File, OpsError> {
+pub fn target_in(folder: &gio::File, name: impl AsRef<OsStr>) -> Result<gio::File, OpsError> {
+    let name = name.as_ref();
     child_node(&GioNode::from_file(folder.clone()), name)?;
     Ok(folder.child(name))
+}
+
+/// The names another program's files called `names` get in `folder`: their
+/// own, but on a share one that would lead to another item gets `_` in
+/// place of the characters Windows forbids, as a copy's name does.
+///
+/// # Errors
+///
+/// As [`target_in`], when two files would get the same name.
+pub fn names_for_saving(folder: &gio::File, names: &[OsString]) -> Result<Vec<OsString>, OpsError> {
+    let node = GioNode::from_file(folder.clone());
+    let mut taken: HashSet<OsString> = names.iter().cloned().collect();
+    let mut storable = Vec::with_capacity(names.len());
+    for name in names {
+        let planned = planned_child(&node, name)?.name();
+        if planned != *name && !taken.insert(planned.clone()) {
+            target_in(folder, name)?;
+        }
+        storable.push(planned);
+    }
+    Ok(storable)
 }
 
 /// Moves the Recycle Bin item `item` to `target`, never overwriting, and

@@ -68,6 +68,9 @@ pub struct GioNode {
     /// The name a copy of a Google Drive item takes, read once
     /// ([`Self::copy_name`]).
     copy_name: OnceLock<Option<OsString>>,
+    /// Whether this local item is on a share through links, found out once
+    /// ([`Node::passes_names_to_share`]).
+    leads_to_share: OnceLock<bool>,
 }
 
 impl GioNode {
@@ -93,6 +96,7 @@ impl GioNode {
         Self {
             file,
             copy_name: OnceLock::new(),
+            leads_to_share: OnceLock::new(),
         }
     }
 
@@ -423,6 +427,16 @@ impl Node for GioNode {
         self.file.has_uri_scheme("smb")
     }
 
+    /// A share `GVfs` mounted is also reached through its local export, by
+    /// a link such as `~/NAS`.
+    fn passes_names_to_share(&self) -> bool {
+        let leads_to_share = || {
+            self.local_path()
+                .is_some_and(|path| crate::network::leads_into_smb_export(&path))
+        };
+        self.is_on_share() || *self.leads_to_share.get_or_init(leads_to_share)
+    }
+
     fn native_copy_keeps_name(&self, target_folder: &dyn Node) -> bool {
         let target_uri = target_folder.uri();
         let target_is_mtp = gio::File::for_uri(&target_uri).has_uri_scheme("mtp");
@@ -469,7 +483,9 @@ impl Node for GioNode {
             Some("fuse") => crate::search::read_mounts().unwrap_or_default(),
             _ => Vec::new(),
         };
-        let kind = mounted_kind(gio_kind.as_deref(), self.file.path().as_deref(), &mounts);
+        let path = self.file.path();
+        let on_share = self.passes_names_to_share();
+        let kind = mounted_kind(gio_kind.as_deref(), path.as_deref(), &mounts, on_share);
         let free = filesystem
             .as_ref()
             .filter(|info| info.has_attribute("filesystem::free"))

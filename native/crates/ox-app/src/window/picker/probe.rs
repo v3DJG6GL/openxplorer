@@ -224,17 +224,29 @@ pub(super) async fn test_replace(target: &Path) -> WriteTest {
 /// Runs `test` on a worker thread, waiting at most [`PROBE_TIMEOUT`]; a
 /// test of a path in `folder` that never answers, in tests, does not run.
 async fn on_a_worker(folder: &Path, test: impl FnOnce() -> WriteTest + Send + 'static) -> WriteTest {
+    answer_from_a_worker(folder, test)
+        .await
+        .unwrap_or_else(|refusal| refusal)
+}
+
+/// What `ask` finds out about `folder` on a worker thread within
+/// [`PROBE_TIMEOUT`], else [`WriteTest::NoAnswer`] or, when it failed,
+/// [`WriteTest::Unavailable`].
+pub(super) async fn answer_from_a_worker<T: Send + 'static>(
+    folder: &Path,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, WriteTest> {
     #[cfg(test)]
     if never_answers(folder) {
         glib::timeout_future(PROBE_TIMEOUT).await;
-        return WriteTest::NoAnswer;
+        return Err(WriteTest::NoAnswer);
     }
     #[cfg(not(test))]
     let _ = folder;
-    match glib::future_with_timeout(PROBE_TIMEOUT, gio::spawn_blocking(test)).await {
-        Ok(Ok(test)) => test,
-        Ok(Err(_)) => WriteTest::Unavailable,
-        Err(_) => WriteTest::NoAnswer,
+    match glib::future_with_timeout(PROBE_TIMEOUT, gio::spawn_blocking(ask)).await {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(_)) => Err(WriteTest::Unavailable),
+        Err(_) => Err(WriteTest::NoAnswer),
     }
 }
 

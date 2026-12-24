@@ -12,16 +12,18 @@ mod ops_support;
 #[path = "ops_support/snapshots.rs"]
 mod snapshots;
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 
 use ox_core::location::ItemKind;
 use ox_core::ops::{
     create_folder_path, create_from_template, create_item, create_numbered_document,
-    create_numbered_from_template, list_templates, rename_bulk, rename_item, BatchItem, BatchRename,
-    BuiltinTemplate, BulkRename, NewDocument, NewFromTemplate, NumberedRename, OperationContext, OpsError,
-    Template, TemplateId, UndoRecord, MAX_TEMPLATE_BYTES, MAX_USER_TEMPLATES,
+    create_numbered_from_template, list_templates, names_for_saving, rename_bulk, rename_item, BatchItem,
+    BatchRename, BuiltinTemplate, BulkRename, NewDocument, NewFromTemplate, NumberedRename, OperationContext,
+    OpsError, Template, TemplateId, UndoRecord, MAX_TEMPLATE_BYTES, MAX_USER_TEMPLATES,
 };
 
 use fifo::make_fifo;
@@ -656,7 +658,8 @@ fn a_numbered_template_copy_takes_the_next_free_name() {
 /// A share would make a hidden part of the file `12` of a new `12:30`, so
 /// the name is refused before the share is asked for anything, for a new
 /// folder, for each folder of a path, for a new document and for a rename
-/// of one item or of several. On a local disk it is an ordinary name.
+/// of one item or of several, also in a folder a link leads to. On a local
+/// disk it is an ordinary name.
 ///
 /// parity: OPS-008, XFER-028
 #[test]
@@ -664,7 +667,24 @@ fn a_new_name_with_a_colon_is_refused_on_a_share() {
     let refusal = "A file name can't contain any of the following characters: \\ / : * ? \" < > |";
     let refusal = OpsError::Failed(refusal.into());
     let context = OperationContext::default();
-    let share = "smb://nas.example/Projects";
+    // A folder in the share's local export, reached by a link such as `~/NAS`.
+    let export = gio::glib::user_runtime_dir().join("gvfs/smb-share:server=nas.example,share=names");
+    fs::create_dir_all(&export).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    symlink(&export, home.path().join("NAS")).unwrap();
+    let linked = file_uri(&home.path().join("NAS"));
+    for share in ["smb://nas.example/Projects", &file_uri(&export), &linked] {
+        refuses_colons(share, &refusal, &context);
+    }
+    assert!(names_in(&export).is_empty());
+    let temp = tempfile::tempdir().unwrap();
+    let local = file_uri(temp.path());
+    assert!(block_on(create_item(&local, "12:30", ItemKind::Folder, &context)).is_ok());
+    assert_eq!(names_in(temp.path()), ["12:30"]);
+}
+
+/// Every kind of new name with a colon is refused in the folder `share`.
+fn refuses_colons(share: &str, refusal: &OpsError, context: &OperationContext) {
     let item = |name: &str| BatchItem {
         uri: format!("{share}/{name}"),
         name: name.into(),
@@ -672,12 +692,12 @@ fn a_new_name_with_a_colon_is_refused_on_a_share() {
     };
     for name in ["12:30", "a:", "a:b:$DATA"] {
         for kind in [ItemKind::Folder, ItemKind::File] {
-            let created = block_on(create_item(share, name, kind, &context));
+            let created = block_on(create_item(share, name, kind, context));
             assert_eq!(created, Err(refusal.clone()), "{name}");
         }
-        let path = block_on(create_folder_path(share, &["Plans", name], &context));
+        let path = block_on(create_folder_path(share, &["Plans", name], context));
         assert_eq!(path, Err(refusal.clone()), "{name}");
-        let renamed = block_on(rename_item(&item("a.txt").uri, name, &context));
+        let renamed = block_on(rename_item(&item("a.txt").uri, name, context));
         assert_eq!(renamed.map(drop), Err(refusal.clone()), "{name}");
         let batch = BatchRename {
             items: vec![item("a.txt")],
@@ -696,7 +716,7 @@ fn a_new_name_with_a_colon_is_refused_on_a_share() {
             share,
             name,
             NewDocument::ALL[0],
-            &context,
+            context,
         ));
         assert_eq!(document, Err(refusal.clone()), "{name}");
         let renames = [BulkRename {
@@ -704,11 +724,33 @@ fn a_new_name_with_a_colon_is_refused_on_a_share() {
             name: "a.txt".into(),
             new_name: name.into(),
         }];
-        let renamed = block_on(rename_bulk(&renames, &context));
+        let renamed = block_on(rename_bulk(&renames, context));
         assert_eq!(renamed.map(drop), Err(refusal.clone()), "{name}");
     }
-    let temp = tempfile::tempdir().unwrap();
-    let local = file_uri(temp.path());
-    assert!(block_on(create_item(&local, "12:30", ItemKind::Folder, &context)).is_ok());
-    assert_eq!(names_in(temp.path()), ["12:30"]);
+}
+
+/// Files another program saves in one go keep their names, but on a share
+/// `a:b` gets the name a copy of it would get. Two files are never given
+/// one name.
+///
+/// parity: INT-035, XFER-028
+#[test]
+fn files_saved_together_on_a_share_get_names_it_stores() {
+    let share = gio::File::for_uri("smb://nas.example/Projects");
+    let local = gio::File::for_path("/home/oxtest");
+    let latin1 = OsStr::from_bytes(b"caf\xe9.txt");
+    let given = ["12:30.txt", "why?", "a\\b"].map(OsString::from);
+    let given: Vec<OsString> = given.into_iter().chain([latin1.to_owned()]).collect();
+
+    let stored = names_for_saving(&share, &given).unwrap();
+
+    let expected = ["12_30.txt", "why?", "a_b"].map(OsString::from);
+    assert_eq!(stored[..3], expected);
+    assert_eq!(stored[3], latin1);
+    assert_eq!(names_for_saving(&local, &given).unwrap(), given);
+    for pair in [["a:b", "a_b"], ["a_b", "a:b"], ["a:b", "a\\b"]] {
+        let pair = pair.map(OsString::from);
+        assert!(names_for_saving(&share, &pair).is_err(), "{pair:?}");
+        assert_eq!(names_for_saving(&local, &pair).unwrap(), pair);
+    }
 }

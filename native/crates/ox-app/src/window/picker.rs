@@ -44,6 +44,7 @@ use ox_core::integration::{
     checked_name, remembered_location, ChooserAnswer, ChooserCall, ChooserMode, ChooserReply, ChooserRequest,
     DialogFolders, FileFilter, FilterPattern, StartFolder,
 };
+use ox_core::ops::{names_for_saving, target_in, OpsError};
 
 use super::actions::QUIT_ACCELERATORS;
 use super::folder_pane::FolderPane;
@@ -51,7 +52,9 @@ use super::{BrowserWindow, ButtonStyle, WindowAction};
 use crate::dialog::{DialogFrame, DialogWidth};
 use crate::folder_view::filter::ChooserListing;
 use local_paths::{ask_for_path, path_at_once, Known, LocalPaths};
-use probe::{all_writable, probe, test_folder, test_replace, test_write, Probe, WriteTest};
+use probe::{
+    all_writable, answer_from_a_worker, probe, test_folder, test_replace, test_write, Probe, WriteTest,
+};
 
 mod local_paths;
 mod probe;
@@ -413,6 +416,21 @@ fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), Strin
             &[("folder", &folder_text)],
         )),
         WriteTest::NoAnswer => Err(not_answering(folder)),
+    }
+}
+
+/// What `ask` says about the files another program saves in `folder`, asked
+/// on a worker thread; its refusal, or that the folder does not answer, as
+/// the dialog's message.
+async fn ask_folder<T: Send + 'static>(
+    folder: &Path,
+    ask: impl FnOnce(&gio::File) -> Result<T, OpsError> + Send + 'static,
+) -> Result<T, String> {
+    let asked = gio::File::for_path(folder);
+    match answer_from_a_worker(folder, move || ask(&asked)).await {
+        Ok(answer) => answer.map_err(|refusal| refusal.to_string()),
+        Err(WriteTest::NoAnswer) => Err(not_answering(folder)),
+        Err(_) => Err(unavailable(folder)),
     }
 }
 
@@ -1109,7 +1127,12 @@ impl BrowserWindow {
             ChooserMode::SaveFiles { names } => {
                 let folder = self.chosen_folder(&selected).await?;
                 // The names as the caller gave them, bytes and all; their
-                // text is only for what the dialog says.
+                // text is only for what the dialog says. Where a share
+                // would take one for another item it is changed, as the
+                // portal allows: the user cannot type another.
+                let given = names.clone();
+                let names = &ask_folder(&folder, move |folder| names_for_saving(folder, &given)).await?;
+                let files: Vec<PathBuf> = names.iter().map(|name| folder.join(name)).collect();
                 let mut existing = Vec::new();
                 for name in names {
                     match probe(&folder.join(name)).await {
@@ -1143,9 +1166,9 @@ impl BrowserWindow {
                     .map(|name| name.to_string_lossy().into_owned())
                     .collect();
                 if existing.is_empty() {
-                    return Ok(vec![folder]);
+                    return Ok(files);
                 }
-                self.confirm_replace(picker, vec![folder], &existing);
+                self.confirm_replace(picker, files, &existing);
                 Ok(Vec::new())
             }
         }
@@ -1283,6 +1306,9 @@ impl BrowserWindow {
         let Some(name_box) = &picker.name else {
             return Ok(Vec::new());
         };
+        // On a share the caller's file would end up as another item.
+        let checked = name.clone();
+        ask_folder(&folder, move |folder| target_in(folder, checked)).await?;
         let target = folder.join(&name);
         let found = probe(&target).await;
         if found == Probe::NoAnswer {
@@ -1561,12 +1587,11 @@ impl BrowserWindow {
             Some((uri, path))
         });
         let folder = match &picker.request.mode {
-            ChooserMode::SaveFiles { .. } => first.clone(),
             ChooserMode::Open { directory: true, .. } => match &shown {
                 Some((_, path)) => path.clone(),
                 None => first.parent().map_or_else(|| first.clone(), Path::to_path_buf),
             },
-            ChooserMode::Open { .. } | ChooserMode::Save { .. } => match first.parent() {
+            _ => match first.parent() {
                 Some(parent) => parent.to_path_buf(),
                 None => return,
             },
@@ -3719,6 +3744,117 @@ mod tests {
             .find(|button| button.label().as_deref() == Some(label))
             .unwrap_or_else(|| panic!("the question has {label}"))
             .emit_clicked();
+    }
+
+    /// The folder a share is exported in below the test's private runtime
+    /// folder, as `GVfs` mounts it, and a link to it such as `~/NAS`.
+    fn share_and_link(fixture: &Fixture, share: &str) -> [std::path::PathBuf; 2] {
+        let export = glib::user_runtime_dir()
+            .join("gvfs")
+            .join(format!("smb-share:server=studio-nas,share={share}"));
+        fs::create_dir_all(&export).expect("the test's runtime folder is writable");
+        let link = fixture.path("NAS");
+        std::os::unix::fs::symlink(&export, &link).expect("a link");
+        [export, link]
+    }
+
+    /// The caller of Save would write `12:30.txt` on a share as a hidden
+    /// part of the file `12`: the name is refused before the dialog
+    /// answers, and the dialog stays for another one. On this computer it
+    /// is an ordinary name.
+    ///
+    /// parity: INT-035, XFER-028
+    #[gtk::test]
+    fn a_name_that_leads_elsewhere_on_a_share_is_not_saved() {
+        let fixture = Fixture::empty();
+        let [export, link] = share_and_link(&fixture, "letters");
+        fs::write(export.join("12"), "another file").expect("a file");
+        for folder in [&export, &link] {
+            let portal = Portal::new();
+            let current = path_variant(&folder.display().to_string());
+            let answer = portal.call("SaveFile", &[("current_folder", current)]);
+            let window = &portal.test.window;
+            for (typed, refusal) in [
+                ("12:30.txt", "can't contain any of the following characters"),
+                ("12:", "can't contain any of the following characters"),
+                ("a\\b.txt", "cannot contain slashes"),
+            ] {
+                window.show_message("");
+                let name = name_box(window);
+                name.set_text(typed);
+                enter(&name);
+                wait_until("the refusal", || {
+                    window.shown_message().contains(refusal) || answer.borrow().is_some()
+                });
+                assert!(answer.borrow().is_none(), "{typed} in {}", folder.display());
+                assert_eq!(name.text(), typed, "the name stays to be corrected");
+            }
+            save_as(&portal, &answer, &folder.join("12_30.txt"));
+        }
+        assert_eq!(fs::read_dir(&export).expect("the share").count(), 1);
+        let portal = Portal::new();
+        let answer = dialog_on(&portal, &fixture, "SaveFile", Vec::new());
+        save_as(&portal, &answer, &fixture.path("12:30.txt"));
+        fs::remove_dir_all(&export).expect("removed");
+    }
+
+    /// The names of Save files come from the caller, so on a share one
+    /// that would lead to another item is answered with `_` in it, as the
+    /// portal allows; a file already there is replaced only after asking,
+    /// by that name. Two files are never answered with one name.
+    ///
+    /// parity: INT-035, XFER-028
+    #[gtk::test]
+    fn files_saved_together_on_a_share_are_answered_by_names_it_stores() {
+        let fixture = Fixture::empty();
+        let [export, link] = share_and_link(&fixture, "scans");
+        let dialog = |portal: &Portal, folder: &std::path::Path, names: &[&str]| {
+            let names: Vec<Vec<u8>> = names
+                .iter()
+                .map(|name| format!("{name}\0").into_bytes())
+                .collect();
+            let current = path_variant(&folder.display().to_string());
+            let answer = portal.call(
+                "SaveFiles",
+                &[("current_folder", current), ("files", names.to_variant())],
+            );
+            let window = &portal.test.window;
+            window.picker().expect("a picker").accept.emit_clicked();
+            answer
+        };
+        let literal =
+            |path: std::path::PathBuf| glib::filename_to_uri(path, None).expect("absolute").to_string();
+        for folder in [&export, &link] {
+            let expected = ["12_30.txt", "plain.txt"].map(|name| literal(folder.join(name)));
+            let portal = Portal::new();
+            let answer = dialog(&portal, folder, &["12:30.txt", "plain.txt"]);
+            assert_eq!(Portal::finish(&answer), (RESPONSE_SUCCESS, expected.to_vec()));
+
+            fs::write(export.join("12_30.txt"), "earlier").expect("a file");
+            let portal = Portal::new();
+            let answer = dialog(&portal, folder, &["12:30.txt", "plain.txt"]);
+            let question = replace_question(&portal.test);
+            assert!(question.message().starts_with("12_30.txt already exists."));
+            press_in(&question, "Yes");
+            assert_eq!(Portal::finish(&answer), (RESPONSE_SUCCESS, expected.to_vec()));
+            fs::remove_file(export.join("12_30.txt")).expect("removed");
+
+            let portal = Portal::new();
+            let answer = dialog(&portal, folder, &["a:b", "a_b"]);
+            let window = &portal.test.window;
+            wait_until("the refusal", || {
+                window
+                    .shown_message()
+                    .contains("can't contain any of the following")
+                    || answer.borrow().is_some()
+            });
+            assert!(answer.borrow().is_none(), "nothing is answered");
+        }
+        fs::remove_dir_all(&export).expect("removed");
+        let portal = Portal::new();
+        let answer = dialog(&portal, fixture.root(), &["12:30.txt"]);
+        let expected = vec![literal(fixture.path("12:30.txt"))];
+        assert_eq!(Portal::finish(&answer), (RESPONSE_SUCCESS, expected));
     }
 
     /// Escape cancels with Caps Lock or Num Lock on, from File name where

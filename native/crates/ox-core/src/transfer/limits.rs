@@ -91,14 +91,20 @@ pub fn stores_symbolic_links(kind: Option<&str>) -> bool {
 /// table in `mounts` tells a disk apart: `fuseblk` (NTFS through ntfs-3g
 /// or exFAT through exfat-fuse, on a device) and the FUSE subtypes of
 /// Windows' file systems (`fuse.exfat`, `fuse.ntfs-3g`, `fuse.fusefat`).
+/// A share in `GVfs`'s FUSE export (`is_on_share`) is `cifs`, as `GVfs`
+/// calls it by its address.
 pub(crate) fn mounted_kind(
     gio_kind: Option<&str>,
     path: Option<&Path>,
     mounts: &[crate::search::Mount],
+    is_on_share: bool,
 ) -> Option<String> {
     let (Some("fuse"), Some(path)) = (gio_kind, path) else {
         return gio_kind.map(String::from);
     };
+    if is_on_share {
+        return Some("cifs".to_owned());
+    }
     let mount_type = crate::search::mount_holding(path, mounts).map(|mount| mount.filesystem_type.as_str());
     let subtype = mount_type
         .and_then(|kind| kind.split_once('.'))
@@ -152,7 +158,7 @@ impl StorageRules {
     /// stream of the file `a`, not a name; a kernel mount stores the colon
     /// as another character and shows it as a colon again.
     pub(crate) fn in_folder(mut self, folder: &dyn Node) -> Self {
-        if self.is_smb_share && folder.is_on_share() {
+        if self.is_smb_share && folder.passes_names_to_share() {
             self.share_path_characters = b"\\:";
         }
         self
@@ -629,17 +635,31 @@ mod tests {
             38 25 0:43 / /media/oxtest/OLD rw - fuse.fusefat /dev/sdd1 rw\n\
             39 25 0:44 / /home/oxtest/Phone rw - fuse.jmtpfs jmtpfs rw\n";
         let mounts = crate::search::parse_mounts(table);
-        let kind = |path: &str| mounted_kind(Some("fuse"), Some(Path::new(path)), &mounts);
+        let kind = |path: &str| mounted_kind(Some("fuse"), Some(Path::new(path)), &mounts, false);
         assert_eq!(kind("/media/oxtest/USB STICK/Photos").as_deref(), Some("fuseblk"));
         assert_eq!(kind("/media/oxtest/CARD").as_deref(), Some("exfat"));
         assert_eq!(kind("/media/oxtest/OLD/a").as_deref(), Some("vfat"));
         assert_eq!(kind("/home/oxtest/Phone/DCIM").as_deref(), Some("fuse"));
         assert_eq!(
-            mounted_kind(Some("ext4"), Some(Path::new("/media/oxtest/CARD")), &mounts).as_deref(),
+            mounted_kind(
+                Some("ext4"),
+                Some(Path::new("/media/oxtest/CARD")),
+                &mounts,
+                false
+            )
+            .as_deref(),
             Some("ext4"),
             "only GIO's fuse is looked up"
         );
-        assert_eq!(mounted_kind(Some("fuse"), None, &mounts).as_deref(), Some("fuse"));
+        assert_eq!(
+            mounted_kind(Some("fuse"), None, &mounts, false).as_deref(),
+            Some("fuse")
+        );
+        let nas = Some(Path::new("/home/oxtest/NAS"));
+        assert_eq!(
+            mounted_kind(Some("fuse"), nas, &mounts, true).as_deref(),
+            Some("cifs")
+        );
         let rules = |path: &str| StorageRules::of(kind(path).as_deref());
         assert!(rules("/media/oxtest/USB STICK").forbids_name(OsStr::new("a:b.txt")));
         assert!(!rules("/media/oxtest/CARD").stores_links);

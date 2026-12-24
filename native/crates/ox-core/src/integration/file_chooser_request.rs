@@ -387,15 +387,7 @@ impl ChooserRequest {
             };
             return (response, results.end());
         };
-        let uris: Vec<String> = match &self.mode {
-            ChooserMode::SaveFiles { names } => locations
-                .first()
-                .map(|folder| names.iter().map(|name| file_uri_of(&folder.join(name))).collect())
-                .unwrap_or_default(),
-            ChooserMode::Open { .. } | ChooserMode::Save { .. } => {
-                locations.iter().map(|location| file_uri_of(location)).collect()
-            }
-        };
+        let uris: Vec<String> = locations.iter().map(|location| file_uri_of(location)).collect();
         results.insert_value("uris", &uris.to_variant());
         if let Some(filter) = filter.and_then(|index| self.filters.get(index)) {
             results.insert_value("current_filter", &filter.to_variant());
@@ -426,8 +418,9 @@ impl ChooserRequest {
 /// How the dialog ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChooserAnswer {
-    /// The user chose: the files to open or save, or for `SaveFiles` and
-    /// folder dialogs the one folder. `filter` is the type selected at
+    /// The user chose: the files to open or save, for `SaveFiles` one for
+    /// each name in the caller's order, or for folder dialogs the folders.
+    /// `filter` is the type selected at
     /// the end; `choices` are `(id, value)` pairs.
     Chosen {
         /// Absolute local paths.

@@ -10,7 +10,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 
-use ox_core::transfer::{Cancellation, ConflictPolicy, Operation, TransferEngine, TransferError};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, FailureAnswer, Operation, TransferEngine, TransferError,
+};
 
 use crate::transfer_support::*;
 
@@ -435,4 +437,64 @@ fn skip_all_and_cancel_about_an_entry_inside_a_folder() {
         "nothing published, not even later.txt"
     );
     cancelled.assert_no_staging();
+}
+
+/// A link such as `~/NAS` into the local export of a share leads to the
+/// share: a copy or move through it behaves as one to the share's address.
+/// `12:30.txt` is refused, alone and in a folder, and its original stays,
+/// while every other item arrives with its contents. The moves come from
+/// another disk where there is one, as from a real computer to a share.
+///
+/// parity: XFER-028
+#[test]
+fn a_link_to_a_share_never_takes_a_name_with_a_colon() {
+    let export = gio::glib::user_runtime_dir().join("gvfs/smb-share:server=nas.example,share=links");
+    let odd = ["12:30.txt", "folder/a:b", "folder/a\\b"];
+    for moves in [false, true] {
+        for policy in [
+            ConflictPolicy::Skip,
+            ConflictPolicy::KeepBoth,
+            ConflictPolicy::Replace,
+        ] {
+            let _ = fs::remove_dir_all(&export);
+            fs::create_dir_all(&export).unwrap();
+            let fixture = Fixture::new();
+            let nas = fixture.root.join("NAS");
+            symlink(&export, &nas).unwrap();
+            let other_disk = tempfile::tempdir_in("/dev/shm").ok().filter(|_| moves);
+            let from = other_disk
+                .as_ref()
+                .map_or(fixture.source_folder.as_path(), tempfile::TempDir::path);
+            fs::create_dir(from.join("folder")).unwrap();
+            let sources = ["12:30.txt", "folder", "plain.txt"].map(|name| from.join(name));
+            for name in odd.into_iter().chain(["folder/ok.txt", "plain.txt"]) {
+                write(&from.join(name), name);
+            }
+            let sources = sources.each_ref().map(PathBuf::as_path);
+            let request = if moves {
+                Request::MoveInto(&nas, policy)
+            } else {
+                Request::CopyInto(&nas, policy)
+            };
+            let mut engine = gio_engine()
+                .with_move_by_copying_question(|_| true)
+                .with_failure_question(|_| FailureAnswer::Skip);
+
+            let result = fixture.run(&mut engine, &sources, request);
+
+            assert!(!result.errors.is_empty(), "{request:?}: {result:?}");
+            assert_eq!(read(&export.join("plain.txt")), "plain.txt", "{request:?}");
+            assert!(!export.join("12:30.txt").exists(), "{request:?}");
+            assert!(from.join("12:30.txt").exists(), "{request:?}");
+            assert_eq!(from.join("plain.txt").exists(), !moves, "{request:?}: {result:?}");
+            for name in odd {
+                let at_the_source = from.join(name).exists();
+                // A move within one disk renames the whole folder, as the
+                // test's export is an ordinary folder.
+                assert!(at_the_source || export.join(name).exists(), "{request:?}: {name}");
+            }
+            assert!(list(&export).iter().all(|name| !name.starts_with(".winspace")));
+        }
+    }
+    fs::remove_dir_all(&export).unwrap();
 }

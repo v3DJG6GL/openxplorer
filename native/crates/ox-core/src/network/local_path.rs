@@ -222,6 +222,49 @@ pub(crate) fn in_smb_export(path: &Path, mount: &Path) -> bool {
         .all(|key| fuse_field(fields, key).is_some_and(|value| !value.is_empty()))
 }
 
+/// Whether the local `path` leads into an SMB share in the current user's
+/// `GVfs` FUSE export, by itself or through symbolic links such as
+/// `~/NAS`. The links are read one by one up to the export, which is never
+/// asked: a server that stopped answering does not hold this up.
+pub(crate) fn leads_into_smb_export(path: &Path) -> bool {
+    links_into_smb_export(path, &glib::user_runtime_dir().join("gvfs"))
+}
+
+/// [`leads_into_smb_export`] for the export at `fuse_root`.
+fn links_into_smb_export(path: &Path, fuse_root: &Path) -> bool {
+    /// The most links followed, as the kernel's own limit.
+    const MAX_LINKS: usize = 40;
+    let parts_of = |path: &Path| -> Vec<PathBuf> {
+        let parts = path.components().rev();
+        parts.map(|part| PathBuf::from(part.as_os_str())).collect()
+    };
+    let mut ahead = parts_of(path);
+    let mut reached = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = ahead.pop() {
+        if part == Path::new("..") {
+            reached.pop();
+            continue;
+        }
+        reached.push(part);
+        if reached.starts_with(fuse_root) {
+            if reached == fuse_root {
+                continue;
+            }
+            return in_smb_export(&reached, fuse_root);
+        }
+        if let Ok(target) = fs::read_link(&reached) {
+            links += 1;
+            if links > MAX_LINKS {
+                return false;
+            }
+            reached.pop();
+            ahead.extend(parts_of(&target));
+        }
+    }
+    false
+}
+
 /// True when the FUSE directory `name` exports `share` of `server`.
 fn exports_share(name: &str, server: &ServerKey, share: &str) -> bool {
     let Some(fields) = name.strip_prefix(FUSE_SHARE_PREFIX) else {
@@ -249,6 +292,53 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    /// A folder on a share is known through links to it, relative ones and
+    /// links to links too, without a look at the export: here it does not
+    /// even exist. Other places in the export, and links that go nowhere
+    /// or in a circle, are no share.
+    ///
+    /// parity: XFER-028
+    #[test]
+    fn a_link_into_the_export_leads_to_a_share() {
+        let home = tempfile::tempdir().expect("temporary folder");
+        let home = home.path().canonicalize().expect("its real path");
+        let fuse_root = home.join("run/gvfs");
+        let link = |target: &Path, name: &str| {
+            std::os::unix::fs::symlink(target, home.join(name)).expect("a link");
+        };
+        let share = Path::new("run/gvfs/smb-share:server=studio-nas,share=projects");
+        link(&home.join(share).join("Film"), "NAS");
+        link(share, "relative");
+        link(Path::new("NAS"), "again");
+        link(Path::new("run"), "above");
+        link(Path::new("run/gvfs/sftp:host=build"), "server");
+        link(Path::new("circle"), "circle");
+        fs::create_dir_all(home.join("local")).expect("a folder");
+        let leads = |path: &str| links_into_smb_export(&home.join(path), &fuse_root);
+
+        for path in [
+            "NAS",
+            "NAS/cut/a:b",
+            "relative/Film",
+            "again",
+            "local/../NAS",
+            "above/gvfs/smb-share:server=studio-nas,share=projects",
+            share.to_str().expect("text"),
+        ] {
+            assert!(leads(path), "{path}");
+        }
+        for path in [
+            "local",
+            "server/srv",
+            "circle",
+            "above/gvfs",
+            "run/gvfs",
+            "gone/a",
+        ] {
+            assert!(!leads(path), "{path}");
+        }
+    }
 
     /// A FUSE root holding the given export directories.
     fn fuse_root(exports: &[&str]) -> tempfile::TempDir {

@@ -123,7 +123,7 @@ pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<B
     if !is_single_component(name) {
         return Err(TransferError::failed(crate::i18n::gettext("Invalid child name.")));
     }
-    match share_name_refusal(name.as_bytes()).filter(|_| folder.is_on_share()) {
+    match share_name_refusal(name.as_bytes()).filter(|_| folder.passes_names_to_share()) {
         Some(refusal) => Err(refusal.into()),
         None => Ok(folder.child(name)),
     }
@@ -133,7 +133,7 @@ pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<B
 /// ([`share_name_refusal`]): on a share `..\..\Budget.xlsx` is a file two
 /// folders up, and `a:b` a part of the file `a`.
 pub(crate) fn is_path_on_share(folder: &dyn Node, name: &OsStr) -> bool {
-    folder.is_on_share() && share_name_refusal(name.as_bytes()).is_some()
+    share_name_refusal(name.as_bytes()).is_some() && folder.passes_names_to_share()
 }
 
 /// Where in `folder` an item called `name` is going to be, for a check made

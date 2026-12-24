@@ -351,11 +351,11 @@ fn open_replies_say_whether_the_choice_is_writable() {
     assert_eq!(writable_flag(&save, true), None);
 }
 
-/// `SaveFiles` answers one URI per name, in the folder the user chose.
+/// `SaveFiles` answers one URI per name, also for one the dialog changed.
 ///
 /// parity: INT-032
 #[test]
-fn save_files_answers_each_name_in_the_chosen_folder() {
+fn save_files_answers_each_file_of_the_choice() {
     let names = [path_variant("one.png"), path_variant("two.png")];
     let request = request(
         "SaveFiles",
@@ -367,7 +367,7 @@ fn save_files_answers_each_name_in_the_chosen_folder() {
     .expect("a valid call");
     assert!(request.chooses_folder());
     let (_, results) = request.reply(&ChooserAnswer::Chosen {
-        locations: vec![PathBuf::from("/srv/out")],
+        locations: vec![PathBuf::from("/srv/out/one.png"), PathBuf::from("/srv/out/2.png")],
         filter: None,
         choices: Vec::new(),
         writable: false,
@@ -376,7 +376,7 @@ fn save_files_answers_each_name_in_the_chosen_folder() {
         .lookup("uris")
         .expect("typed")
         .expect("uris");
-    assert_eq!(uris, ["file:///srv/out/one.png", "file:///srv/out/two.png"]);
+    assert_eq!(uris, ["file:///srv/out/one.png", "file:///srv/out/2.png"]);
 }
 
 /// parity: INT-032
