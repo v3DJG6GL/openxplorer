@@ -1070,7 +1070,7 @@ mod tests {
                 items: Vec::new(),
                 conflicts: Vec::new(),
                 merged_folders: Vec::new(),
-                stored_names: Default::default(),
+                stored_names: crate::transfer::StoredNames::default(),
             };
             let context = OperationContext::default();
             let mut run = Run::new(&scan, &[], &context, |_| {}, None);

@@ -27,7 +27,7 @@ use ox_core::ops::{
     ConflictScan, FailureAsker, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy,
     ReplacedFiles, Resolution, UndoRecord, WriteProtection,
 };
-use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, TransferMode, MAX_ITEMS};
+use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, StoredNames, TransferMode, MAX_ITEMS};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -650,7 +650,7 @@ fn a_backslash_in_a_name_is_checked_where_it_lands_on_a_share() {
         }],
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
-        stored_names: Default::default(),
+        stored_names: StoredNames::default(),
     };
 
     let ran = block_on(run_resolved_transfer(&scan, &[], &context, |_| {}));

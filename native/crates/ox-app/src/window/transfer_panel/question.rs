@@ -366,7 +366,7 @@ impl TransferPanel {
 #[cfg(test)]
 mod tests {
     use ox_core::ops::{ItemFacts, NameConflict};
-    use ox_core::transfer::TransferMode;
+    use ox_core::transfer::{StoredNames, TransferMode};
 
     use super::*;
 
@@ -389,7 +389,7 @@ mod tests {
                 })
                 .collect(),
             merged_folders: Vec::new(),
-            stored_names: Default::default(),
+            stored_names: StoredNames::default(),
         }
     }
 

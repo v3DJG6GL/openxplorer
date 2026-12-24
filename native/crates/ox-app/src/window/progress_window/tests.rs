@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use gtk::prelude::*;
-use ox_core::transfer::{Cancellation, Progress, ProgressScope};
+use ox_core::transfer::{Cancellation, Progress, ProgressScope, StoredNames};
 
 use super::ProgressWindow;
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
@@ -346,7 +346,7 @@ fn taken_name(fixture: &Fixture) -> ox_core::ops::ConflictScan {
             existing: ItemFacts::default(),
         }],
         merged_folders: Vec::new(),
-        stored_names: Default::default(),
+        stored_names: StoredNames::default(),
     }
 }
 

@@ -8,7 +8,8 @@ mod ops_support;
 #[allow(
     dead_code,
     unused_imports,
-    reason = "these tests use the simulated phone only, not the other transfer doubles"
+    clippy::duplicate_mod,
+    reason = "these tests use the simulated phone only, not the other transfer doubles; both load `common/uri.rs`"
 )]
 mod transfer_support;
 
