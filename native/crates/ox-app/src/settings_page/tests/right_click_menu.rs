@@ -1307,7 +1307,7 @@ fn the_smaller_menu_keeps_its_letters_whole() {
     let host = shown_host(&settings);
     let preview = host.preview().clone();
     show_the_short_menu(&preview);
-    resize_to(&settings, 670, 900);
+    resize_to(&settings, 670, 960);
     preview.set_open(true);
     settle();
     let bin = preview
