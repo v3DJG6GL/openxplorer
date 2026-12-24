@@ -17,6 +17,7 @@ use gtk::subclass::prelude::*;
 use ox_core::settings::ContextMenu;
 
 use super::context_menus::choose_menu_style;
+use super::narrow_windows::resize;
 use super::pointer_feedback::{points_on_row, row_cell, row_cells, widen_text_columns, RowCell, FULL_FOLDER};
 use super::right_drag::{HOLD, PROBE};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -28,11 +29,14 @@ use crate::window::menu_popover::MenuPopover;
 const STRIP_X: f64 = 4.0;
 
 /// A window on a folder whose rows fill the details view, with the
-/// classic menus, whose rows these tests read.
+/// classic menus, whose rows these tests read. The window is 1200 pixels
+/// wide: some X servers keep the real pointer within 1280 pixels, and the
+/// text of Size ends at the window's right side.
 fn open_full_folder() -> (Fixture, TestWindow) {
     let fixture = Fixture::with_files(FULL_FOLDER);
     let test = TestWindow::open(&fixture.uri());
     choose_menu_style(&test, ContextMenu::Win10);
+    resize(&test, 1200);
     wait_for_frames(&test.window, 3);
     (fixture, test)
 }
