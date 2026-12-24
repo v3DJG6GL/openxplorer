@@ -1311,8 +1311,9 @@ impl TransferEngine {
         }
         // Recorded first: a server can move the item although its answer
         // never comes, or the app is killed meanwhile.
-        self.arrivals.add(destination, selected.info.identity);
+        self.arrivals.add_unsure(destination, selected.info.identity);
         source.move_native(destination, Some(cancel))?;
+        self.arrivals.answered();
         Ok(false)
     }
 

@@ -108,7 +108,7 @@ mod throttle;
 mod types;
 mod unstorable;
 
-pub(crate) use arrivals::Arrivals;
+pub(crate) use arrivals::{Arrivals, Held};
 pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
 pub(crate) use commit::is_same_file;

@@ -420,3 +420,112 @@ fn a_resumed_transfer_never_numbers_an_item_that_had_arrived() {
         assert_eq!(files(), arrived, "{case}");
     }
 }
+
+/// How the app was killed while it moved an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KilledAt {
+    /// Before the answer to the move, on a disk that says who an item is.
+    Move,
+    /// The same on a share, which does not say it.
+    ShareMove,
+    /// After the answer, on a share.
+    ShareAnswer,
+}
+
+/// Leaves the record in `journals` as if the app was killed at `killed_at`
+/// of the last move.
+fn kill_at(killed_at: KilledAt, journals: &Path) {
+    let files = fs::read_dir(journals).unwrap().flatten();
+    let mut paths = files.map(|file| file.path());
+    let path = paths
+        .find(|path| path.extension().is_some_and(|suffix| suffix == "arrived"))
+        .expect("the record");
+    let mut record = fs::read_to_string(&path).unwrap();
+    if killed_at != KilledAt::ShareAnswer {
+        record = record.strip_suffix("+\n").expect("an answer").to_owned();
+    }
+    if killed_at != KilledAt::Move {
+        let (start, _) = record.rsplit_once(' ').expect("an identity");
+        let answer = if killed_at == KilledAt::ShareAnswer {
+            "+\n"
+        } else {
+            ""
+        };
+        record = format!("{start} -\n{answer}");
+    }
+    fs::write(path, record).unwrap();
+}
+
+/// The record may name an item that never arrived, as its move is written
+/// down before it is asked for. An item that meets another program's file
+/// or folder there is asked about, and gets a number only where the first
+/// one is sure to have arrived.
+///
+/// parity: OPS-038, XFER-002, OPS-026
+#[test]
+fn a_resumed_move_asks_where_the_first_item_may_not_have_arrived() {
+    for (killed_at, is_foreign, is_asked) in [
+        (KilledAt::Move, false, false),
+        (KilledAt::Move, true, true),
+        (KilledAt::ShareMove, false, true),
+        (KilledAt::ShareMove, true, true),
+        (KilledAt::ShareAnswer, false, false),
+    ] {
+        for (item, file) in [("plan.txt", "plan.txt"), ("Docs", "Docs/plan.txt")] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            let [one, two] = ["one", "two"].map(|name| src.join(name));
+            write(&one.join(file), b"one");
+            write(&two.join(file), b"two");
+            let names = [format!("one/{item}"), format!("two/{item}")];
+            let names = names.each_ref().map(String::as_str);
+            let transfer = stopped_after(&folders, TransferMode::Move, &names, 1);
+            kill_at(killed_at, &src.join("crashed"));
+            let mut kept: &[u8] = b"one";
+            if is_foreign {
+                fs::rename(dst.join(item), one.join(item)).unwrap();
+                kept = b"foreign";
+                write(&dst.join(file), kept);
+            }
+
+            let remaining = [file_uri(&two.join(item))];
+            let (scan, outcome) = resume(transfer, &remaining);
+
+            let case = format!("{killed_at:?} {is_foreign} {file}: {:?}", outcome.result);
+            let asked: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
+            let expected: Vec<&str> = remaining
+                .iter()
+                .filter(|_| is_asked)
+                .map(String::as_str)
+                .collect();
+            assert_eq!(asked, expected, "{case}");
+            assert_eq!(outcome.result.numbered.len(), usize::from(!is_asked), "{case}");
+            assert_eq!(fs::read(dst.join(file)).unwrap(), kept, "{case}");
+            assert_eq!(two.join(file).exists(), is_asked, "{case}");
+        }
+    }
+}
+
+/// The app is killed as the second item is on its way to its number: it
+/// gets it once the run goes on, and is not asked about.
+///
+/// parity: OPS-038, XFER-002
+#[test]
+fn a_resumed_move_numbers_an_item_killed_on_its_way_to_its_number() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let names = ["one/plan.txt", "two/plan.txt"];
+    for name in names {
+        write(&src.join(name), name.as_bytes());
+    }
+    let transfer = stopped_after(&folders, TransferMode::Move, &names, 2);
+    kill_at(KilledAt::Move, &src.join("crashed"));
+    fs::rename(dst.join("plan (2).txt"), src.join(names[1])).unwrap();
+
+    let (scan, outcome) = resume(transfer, &[file_uri(&src.join(names[1]))]);
+
+    assert!(scan.conflicts.is_empty(), "{:?}", scan.conflicts);
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), names[0].as_bytes());
+    assert_eq!(fs::read(dst.join("plan (2).txt")).unwrap(), names[1].as_bytes());
+}

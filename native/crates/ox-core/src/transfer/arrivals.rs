@@ -18,7 +18,9 @@
 //!
 //! A move whose answer never came may have been made all the same, so its
 //! item is recorded too. If it did not arrive, the worst is that Replace
-//! refuses an item it could have replaced.
+//! refuses an item it could have replaced. The journal says which moves
+//! were answered, as the check of a resumed run must not take another
+//! program's item for one that arrived ([`Arrivals::held`]).
 //!
 //! The transfer journal keeps the same record (OPS-038), one [`line`] for
 //! each arrival, so a run resumed after a crash recognises what arrived
@@ -40,6 +42,12 @@ use super::node::{ItemIdentity, Node};
 use super::share_listing::upper_folded;
 use super::types::TransferMode;
 use crate::admin_copy::as_file_uri;
+
+/// Before the [`line`] of a move whose answer is not there yet.
+const UNSURE: &str = "?";
+
+/// The line that says that the move of the line before was made.
+const ANSWERED: &str = "+";
 
 /// An address the run knows, or the digest of one an interrupted run knew.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +74,9 @@ struct Arrival {
     /// The address of the item it was copied or moved from; `None` for one
     /// an interrupted move brought, whose original is gone.
     source: Option<Address>,
+    /// Whether it is known to have arrived: `false` for one whose move an
+    /// interrupted run asked for without getting an answer.
+    is_sure: bool,
 }
 
 impl Arrival {
@@ -73,6 +84,15 @@ impl Arrival {
     fn came_from(&self, source: &str) -> bool {
         self.source.as_ref().is_some_and(|known| known.is(source))
     }
+}
+
+/// Whether an item is one that the run put there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    Yes,
+    /// The run may have put it there, or it is somebody else's.
+    Maybe,
+    No,
 }
 
 /// The items a run put at its destination: files, links, and folders that
@@ -101,9 +121,18 @@ impl Arrivals {
     pub(crate) fn read(lines: &str) -> Self {
         let mut arrivals = Self::default();
         let mut brought = HashSet::new();
-        for line in lines.lines().filter_map(parse_line) {
-            brought.insert(line.source);
-            arrivals.insert(line.folded, line.identity, line.arrival);
+        let mut lines = lines.lines().peekable();
+        while let Some(line) = lines.next() {
+            let is_answered = lines.peek().is_some_and(|next| *next == ANSWERED);
+            if let Some(mut line) = parse_line(line) {
+                line.arrival.is_sure |= is_answered;
+                // An original that is still there after a move without an
+                // answer was not moved.
+                if line.arrival.is_sure || line.arrival.source.is_some() {
+                    brought.insert(line.source);
+                }
+                arrivals.insert(line.folded, line.identity, line.arrival);
+            }
         }
         arrivals.brought = Arc::new(brought);
         arrivals
@@ -134,15 +163,37 @@ impl Arrivals {
 
     /// Remembers that the run put an item at `place`, and who it is.
     pub(crate) fn add(&mut self, place: &dyn Node, identity: Option<ItemIdentity>) {
+        self.record(place, identity, true);
+    }
+
+    /// Remembers that the run asks for the move of an item, who is
+    /// `identity`, to `place`, or that such a move failed: it may be there.
+    pub(crate) fn add_unsure(&mut self, place: &dyn Node, identity: Option<ItemIdentity>) {
+        self.record(place, identity, false);
+    }
+
+    /// The move of [`Self::add_unsure`] was made.
+    pub(crate) fn answered(&self) {
+        if let Some(journal) = &self.journal {
+            journal.arrived(|_| format!("{ANSWERED}\n"));
+        }
+    }
+
+    fn record(&mut self, place: &dyn Node, identity: Option<ItemIdentity>, is_sure: bool) {
         let address = as_file_uri(&place.uri());
         let folded = digest(&folded(&address));
         let source = self.source_of(&address);
         if let Some(journal) = &self.journal {
-            journal.arrived(|mode| line(digest(&address), folded, digest(&source), mode, identity));
+            journal.arrived(|mode| {
+                let unsure = if is_sure { "" } else { UNSURE };
+                let line = line(digest(&address), folded, digest(&source), mode, identity);
+                format!("{unsure}{line}")
+            });
         }
         let arrival = Arrival {
             address: Address::Known(address),
             source: Some(Address::Known(source)),
+            is_sure,
         };
         self.insert(folded, identity, arrival);
     }
@@ -179,6 +230,37 @@ impl Arrivals {
         identity: Option<ItemIdentity>,
         cancel: &Cancellation,
     ) -> bool {
+        self.finds(place, identity, |_| true, cancel)
+    }
+
+    /// Whether the item at `place` is one that an interrupted run put there.
+    /// The record of a move that got no answer is enough only for an item
+    /// who is `identity` in it too.
+    pub(crate) fn held(
+        &self,
+        place: &dyn Node,
+        identity: Option<ItemIdentity>,
+        cancel: &Cancellation,
+    ) -> Held {
+        if self.finds(place, identity, |arrival| arrival.is_sure, cancel) {
+            Held::Yes
+        } else if self.holds_known(place, identity, cancel) {
+            Held::Maybe
+        } else {
+            Held::No
+        }
+    }
+
+    /// Whether the item at `place` is, or is inside, an arrival from another
+    /// item than the one on its way: one who is `identity`, or one at that
+    /// address which `counts`.
+    fn finds(
+        &self,
+        place: &dyn Node,
+        identity: Option<ItemIdentity>,
+        counts: impl Fn(&Arrival) -> bool,
+        cancel: &Cancellation,
+    ) -> bool {
         if self.by_address.is_empty() {
             return false;
         }
@@ -195,8 +277,9 @@ impl Arrivals {
         loop {
             let item = above.as_deref().unwrap_or(place);
             let mut alike = self.by_address.get(&digest(address)).into_iter().flatten();
-            if alike.any(|arrival| !arrival.came_from(source) && is_same_item(item, &arrival.address, cancel))
-            {
+            if alike.any(|arrival| {
+                !arrival.came_from(source) && counts(arrival) && is_same_item(item, &arrival.address, cancel)
+            }) {
                 return true;
             }
             let (Some((folder, _)), Some(parent)) = (address.rsplit_once('/'), item.parent()) else {
@@ -343,7 +426,8 @@ fn digest(address: &str) -> u64 {
 /// The journal's line of an arrival: the digests of its address, of the
 /// folded one and of its original's, and its device and inode, all in hex;
 /// `-` for an unknown identity, and before the digest of an original that
-/// is gone after a move.
+/// is gone after a move. After [`UNSURE`], the line is of a move that was
+/// asked for, and [`ANSWERED`] in a line after it says that it was made.
 fn line(
     address: u64,
     folded: u64,
@@ -372,7 +456,8 @@ struct Line {
 /// What `line` says; `None` when it is no [`line`].
 fn parse_line(line: &str) -> Option<Line> {
     let hex = |digits: &str| u64::from_str_radix(digits, 16).ok();
-    let mut fields = line.split(' ');
+    let unsure = line.strip_prefix(UNSURE);
+    let mut fields = unsure.unwrap_or(line).split(' ');
     let (address, folded) = (hex(fields.next()?)?, hex(fields.next()?)?);
     let source = fields.next()?;
     let gone = source.strip_prefix('-');
@@ -392,6 +477,7 @@ fn parse_line(line: &str) -> Option<Line> {
         // Another item at the address of one that is gone is not the one
         // that arrived.
         source: gone.is_none().then_some(Address::Digest(source)),
+        is_sure: unsure.is_none(),
     };
     fields.next().is_none().then_some(Line {
         folded,

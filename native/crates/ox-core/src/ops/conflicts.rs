@@ -26,7 +26,7 @@ use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
-    is_path_on_share, Arrivals, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferJournal,
+    is_path_on_share, Arrivals, Cancellation, FreeNames, Held, Node, NodeInfo, NodeKind, TransferJournal,
     TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
 
@@ -213,7 +213,8 @@ pub async fn scan_name_conflicts(
 /// of `journal`: an item whose name was taken by another one of that run
 /// counts as free, as it did without the interruption, and gets a number
 /// (XFER-002). One that had arrived itself is asked about, and a folder
-/// never merged into the other one.
+/// never merged into the other one. So is one that meets an item of which
+/// nobody can say whether that run brought it or another program.
 ///
 /// # Errors
 ///
@@ -401,9 +402,9 @@ impl Scanner<'_> {
             return Ok(());
         };
         self.arrivals.start_item(&source_uri, &existing);
-        let arrived = self.arrivals.holds_known(&existing, present.identity, cancel);
+        let held = self.arrivals.held(&existing, present.identity, cancel);
         unless_cancelled(cancel, || ())?;
-        if arrived && !self.arrivals.brought(&source_uri) {
+        if held == Held::Yes && !self.arrivals.brought(&source_uri) {
             self.free(source_uri, folder_uri);
             return Ok(());
         }
@@ -432,7 +433,7 @@ impl Scanner<'_> {
         // The folder copied into itself or a folder inside it is left to
         // the engine, which refuses it with its own message.
         let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
-        let merges = incoming.is_folder && present.is_folder && !arrived;
+        let merges = incoming.is_folder && present.is_folder && held == Held::No;
         if merges && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
             children.sort_by_cached_key(|child| child.display_name().to_lowercase());

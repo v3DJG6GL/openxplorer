@@ -144,7 +144,10 @@ and does not "improve" them away.
      while the original and the partial copy still match; elsewhere it copies
      the interrupted file again whole. An item that meets one the
      interrupted run put there gets a number, as without the crash; one that
-     had arrived itself is asked about. Replace in the resumed run refuses
+     had arrived itself is asked about. So is one that meets an item which
+     another program may have put there: the app was killed before the
+     answer to a move came, and the place does not say who an item is, as a
+     share. Replace in the resumed run refuses
      an item the interrupted one put there, as far as the journal knows
      them: the last ones before a kill or a power cut may be missing. So a
      file the resumed run replaces goes to the Recycle Bin, also with

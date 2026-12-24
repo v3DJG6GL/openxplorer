@@ -1328,6 +1328,7 @@ impl UnfinishedTransfer {
 
 #[cfg(test)]
 mod tests {
+    use super::super::arrivals::Held;
     use super::*;
 
     fn uri(path: &Path) -> String {
@@ -1504,6 +1505,54 @@ mod tests {
             run.journal().remove();
             let left = fs::read_dir(temp.join("journal")).expect("the folder").count();
             assert_eq!(left, 0, "nothing is left of it");
+        }
+    }
+
+    /// A move that got no answer may not have been made: only its answer, or
+    /// who the item is, proves that it arrived. Replace refuses either way.
+    ///
+    /// parity: OPS-038, XFER-002, XFER-009
+    #[test]
+    fn a_resumed_run_tells_an_answered_move_from_one_without_an_answer() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        let folder = JournalFolder::new(temp.join("journal"));
+        let there = |name: &str| GioNode::new(&uri(&temp.join(name)));
+        let identity = |inode| Some(ItemIdentity { device: 1, inode });
+        let items = [uri(&temp.join("item"))];
+        let run = crashed(&folder, TransferMode::Move, &uri(temp), &items, |journal| {
+            let mut arrivals = journal.arrivals();
+            let mut ask = |name: &str, identity| {
+                arrivals.start_item(&uri(&temp.join("from").join(name)), &there(name));
+                arrivals.add_unsure(&there(name), identity);
+            };
+            ask("failed.txt", None);
+            ask("last.txt", identity(2));
+            ask("answered.txt", identity(1));
+            arrivals.answered();
+        });
+        let arrivals = run.resume(&[]).journal().arrivals();
+        let brought = |name: &str| arrivals.brought(&uri(&temp.join("from").join(name)));
+        assert!(brought("answered.txt") && !brought("failed.txt") && !brought("last.txt"));
+
+        for (name, inode, held) in [
+            ("answered.txt", None, Held::Yes),
+            // A stick may number its items anew each time.
+            ("answered.txt", identity(9), Held::Yes),
+            ("failed.txt", identity(9), Held::Maybe),
+            ("last.txt", None, Held::Maybe),
+            ("last.txt", identity(9), Held::Maybe),
+            ("last.txt", identity(2), Held::Yes),
+            ("other.txt", None, Held::No),
+        ] {
+            let cancel = Cancellation::new();
+            assert_eq!(
+                arrivals.held(&there(name), inode, &cancel),
+                held,
+                "{name} {inode:?}"
+            );
+            let refuses = arrivals.holds_known(&there(name), inode, &cancel);
+            assert_eq!(refuses, held != Held::No, "{name} {inode:?}");
         }
     }
 
