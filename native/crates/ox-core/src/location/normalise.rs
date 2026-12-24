@@ -241,15 +241,24 @@ pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     if let Some(canonical) = plain_file_uri(uri) {
         return Ok(canonical);
     }
-    let smb_path = split_scheme(uri)
-        .filter(|(scheme, _)| scheme == "smb")
-        .and_then(|(_, rest)| rest.trim_start_matches('/').split_once('/'))
-        // Unescaped, a backslash is a typed separator.
-        .and_then(|(_, path)| glib::Uri::unescape_bytes(&path.replace('\\', "/"), None).ok());
-    if let Some(refusal) = smb_path.and_then(|path| share_name_refusal(&path)) {
-        return Err(refusal);
+    let normalised = normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))?;
+    if let Some((_server, path)) = normalised
+        .strip_prefix("smb://")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        // Normalising takes an escaped backslash for a separator. A path
+        // typed as `\\server\share` has no escapes.
+        let has_backslash = !is_unc_path(python_strip(uri)) && uri.to_ascii_lowercase().contains("%5c");
+        let name = if has_backslash {
+            "\\".to_owned()
+        } else {
+            unquote_lossy(path)
+        };
+        if let Some(refusal) = share_name_refusal(name.as_bytes()) {
+            return Err(refusal);
+        }
     }
-    normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
+    Ok(normalised)
 }
 
 /// [`normalise`] for the `file:` URI of an ordinary item, which only needs
@@ -1024,6 +1033,8 @@ mod tests {
             "smb://nas.example/Projects/a%5cb",
             "SMB://nas.example/Projects/a%5Cb/c.txt",
             "smb://nas.example/Projects/a%5Cb%0A",
+            "smb://nas.example/Projects/a%zz%5Cb",
+            " smb://nas.example/Projects/a%5Cb",
         ] {
             assert!(require_item_uri(uri).is_err(), "{uri}");
             assert!(normalise_item(uri).is_err(), "{uri}");
@@ -1033,6 +1044,16 @@ mod tests {
             Ok("smb://nas.example/Projects/a/b.txt"),
             "a typed path"
         );
+        for typed in [
+            "\\\\nas.example\\Projects\\a%5Cb",
+            " //nas.example/Projects/a%5Cb",
+        ] {
+            assert_eq!(
+                require_item_uri(typed).as_deref(),
+                Ok("smb://nas.example/Projects/a%255Cb"),
+                "no escape in a typed path"
+            );
+        }
         for uri in ["file:///home/oxtest/a%5Cb", "sftp://build.example/srv/a%5Cb"] {
             assert_eq!(require_item_uri(uri).as_deref(), Ok(uri));
         }
@@ -1048,6 +1069,14 @@ mod tests {
             "smb://nas.example/Projects/12:30.txt",
             "smb://nas.example/Projects/a%3Ab",
             "SMB://nas.example/Projects/a%3a/c.txt",
+            "smb://nas.example/Projects/a%zz:b",
+            "smb://nas.example/Projects/a:b%0A",
+            "smb:////nas.example/Projects/a:b",
+            " smb://nas.example/Projects/a:b",
+            "\tsmb://nas.example/Projects/a:b",
+            "\\\\nas.example\\Projects\\a:b",
+            "//nas.example/Projects/a:b",
+            " \\\\nas.example\\Projects\\a:b",
         ] {
             assert!(normalise_item(uri).is_err(), "{uri}");
         }
