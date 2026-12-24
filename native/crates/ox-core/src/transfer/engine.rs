@@ -1313,7 +1313,7 @@ impl TransferEngine {
         // never comes, or the app is killed meanwhile.
         self.arrivals.add_unsure(destination, selected.info.identity);
         source.move_native(destination, Some(cancel))?;
-        self.arrivals.answered();
+        self.arrivals.add(destination, selected.info.identity);
         Ok(false)
     }
 

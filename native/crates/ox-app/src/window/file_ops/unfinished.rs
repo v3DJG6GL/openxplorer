@@ -206,7 +206,11 @@ impl BrowserWindow {
             uris: remaining,
             destination_folder: transfer.destination().to_owned(),
         };
-        let run = transfer.resume(&incoming.uris);
+        // Reads all that arrived so far, which can be a large file.
+        let uris = incoming.uris.clone();
+        let Ok(run) = gio::spawn_blocking(move || transfer.resume(&uris)).await else {
+            return;
+        };
         let started = self.transfer_resumed(incoming, run, point.clone()).await;
         // A run that could not start keeps the journal, and its staging,
         // for the next start.

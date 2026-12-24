@@ -46,11 +46,11 @@
 //! What the run put at the destination is kept beside it, in
 //! `<id>.arrived`, so that Replace in the resumed run recognises it
 //! (XFER-009). Each item adds a line right after it arrived, also one inside
-//! a merged folder. A line is at most some 90 bytes and holds digests, no
-//! name. The last lines may be missing: of the item that arrived as the app
-//! was killed, or of the last interval before a power cut. Nothing shows
-//! that, so a resumed run moves every file it replaces to the Recycle Bin
-//! where it can.
+//! a merged folder, and one that is moved another line before that. A line
+//! is at most some 90 bytes and holds digests, no name. The last lines may
+//! be missing: of the item that arrived as the app was killed, or of the
+//! last interval before a power cut. Nothing shows that, so a resumed run
+//! moves every file it replaces to the Recycle Bin where it can.
 //!
 //! "Discard staging" removes only the staging folder the journal names,
 //! inside its destination, under the engine's own staging name, and,
@@ -1529,7 +1529,7 @@ mod tests {
             ask("failed.txt", None);
             ask("last.txt", identity(2));
             ask("answered.txt", identity(1));
-            arrivals.answered();
+            arrivals.add(&there("answered.txt"), identity(1));
         });
         let arrivals = run.resume(&[]).journal().arrivals();
         let brought = |name: &str| arrivals.brought(&uri(&temp.join("from").join(name)));

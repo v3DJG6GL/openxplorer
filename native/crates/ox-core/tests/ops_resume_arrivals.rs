@@ -227,11 +227,7 @@ fn a_resumed_transfer_deletes_no_replaced_file_for_good() {
             &["one/plan.txt", "two/plan.txt"],
             ReplacedFiles::Overwrite,
             |journals| {
-                let files = fs::read_dir(journals).unwrap().flatten();
-                let mut records = files
-                    .map(|file| file.path())
-                    .filter(|path| path.extension().is_some_and(|suffix| suffix == "arrived"));
-                let record = records.next().expect("the record");
+                let record = record_in(journals);
                 assert!(!fs::read(&record).unwrap().is_empty());
                 if let Some(left) = left {
                     fs::write(record, left).unwrap();
@@ -432,26 +428,27 @@ enum KilledAt {
     ShareAnswer,
 }
 
+/// The file in `journals` that says what arrived.
+fn record_in(journals: &Path) -> PathBuf {
+    let files = fs::read_dir(journals).unwrap().flatten();
+    let mut paths = files.map(|file| file.path());
+    let record = paths.find(|path| path.extension().is_some_and(|suffix| suffix == "arrived"));
+    record.expect("the record")
+}
+
 /// Leaves the record in `journals` as if the app was killed at `killed_at`
 /// of the last move.
 fn kill_at(killed_at: KilledAt, journals: &Path) {
-    let files = fs::read_dir(journals).unwrap().flatten();
-    let mut paths = files.map(|file| file.path());
-    let path = paths
-        .find(|path| path.extension().is_some_and(|suffix| suffix == "arrived"))
-        .expect("the record");
+    let path = record_in(journals);
     let mut record = fs::read_to_string(&path).unwrap();
+    let last = record.trim_end().rfind('\n').map_or(0, |end| end + 1);
+    assert!(!record[last..].starts_with('?'), "an answer");
     if killed_at != KilledAt::ShareAnswer {
-        record = record.strip_suffix("+\n").expect("an answer").to_owned();
+        record.truncate(last);
     }
     if killed_at != KilledAt::Move {
-        let (start, _) = record.rsplit_once(' ').expect("an identity");
-        let answer = if killed_at == KilledAt::ShareAnswer {
-            "+\n"
-        } else {
-            ""
-        };
-        record = format!("{start} -\n{answer}");
+        let lines = record.lines().map(|line| line.rsplit_once(' ').unwrap().0);
+        record = lines.map(|line| format!("{line} -\n")).collect();
     }
     fs::write(path, record).unwrap();
 }
@@ -533,4 +530,35 @@ fn a_resumed_move_numbers_an_item_killed_on_its_way_to_its_number() {
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
     assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), names[0].as_bytes());
     assert_eq!(fs::read(dst.join("plan (2).txt")).unwrap(), names[1].as_bytes());
+}
+
+/// Two folders whose names differ only in case, on a drive that keeps both:
+/// one merged into a folder that was there, the other new. The app is
+/// killed before the second one is on record. What it holds is not taken
+/// for what the first one brought, and does not arrive a second time.
+///
+/// parity: OPS-038, XFER-002
+#[test]
+fn a_resumed_copy_tells_folders_apart_that_differ_in_case() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let names = ["one/Docs", "two/docs"];
+    for name in names {
+        write(&src.join(name).join("sub/plan.txt"), name.as_bytes());
+    }
+    write(&dst.join("Docs/sub/old.txt"), b"old");
+    let transfer = stopped_after(&folders, TransferMode::Copy, &names, 2);
+    let record = record_in(&src.join("crashed"));
+    let lines = fs::read_to_string(&record).unwrap();
+    let first = lines.split_inclusive('\n').next().unwrap();
+    assert_eq!(lines.lines().count(), 2);
+    fs::write(record, first).unwrap();
+
+    let second = [file_uri(&src.join(names[1]))];
+    let (scan, outcome) = resume(transfer, &second);
+
+    assert_eq!(scan.conflicts.len(), 1, "{:?}", outcome.result);
+    assert!(outcome.result.numbered.is_empty(), "{:?}", outcome.result);
+    let there = fs::read_dir(dst.join("docs/sub")).unwrap().count();
+    assert_eq!(there, 1);
 }

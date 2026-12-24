@@ -46,9 +46,6 @@ use crate::admin_copy::as_file_uri;
 /// Before the [`line`] of a move whose answer is not there yet.
 const UNSURE: &str = "?";
 
-/// The line that says that the move of the line before was made.
-const ANSWERED: &str = "+";
-
 /// An address the run knows, or the digest of one an interrupted run knew.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Address {
@@ -121,18 +118,13 @@ impl Arrivals {
     pub(crate) fn read(lines: &str) -> Self {
         let mut arrivals = Self::default();
         let mut brought = HashSet::new();
-        let mut lines = lines.lines().peekable();
-        while let Some(line) = lines.next() {
-            let is_answered = lines.peek().is_some_and(|next| *next == ANSWERED);
-            if let Some(mut line) = parse_line(line) {
-                line.arrival.is_sure |= is_answered;
-                // An original that is still there after a move without an
-                // answer was not moved.
-                if line.arrival.is_sure || line.arrival.source.is_some() {
-                    brought.insert(line.source);
-                }
-                arrivals.insert(line.folded, line.identity, line.arrival);
+        for line in lines.lines().filter_map(parse_line) {
+            // An original that is still there after a move without an answer
+            // was not moved.
+            if line.arrival.is_sure || line.arrival.source.is_some() {
+                brought.insert(line.source);
             }
+            arrivals.insert(line.folded, line.identity, line.arrival);
         }
         arrivals.brought = Arc::new(brought);
         arrivals
@@ -168,15 +160,9 @@ impl Arrivals {
 
     /// Remembers that the run asks for the move of an item, who is
     /// `identity`, to `place`, or that such a move failed: it may be there.
+    /// Once the move was made, [`Self::add`] says so.
     pub(crate) fn add_unsure(&mut self, place: &dyn Node, identity: Option<ItemIdentity>) {
         self.record(place, identity, false);
-    }
-
-    /// The move of [`Self::add_unsure`] was made.
-    pub(crate) fn answered(&self) {
-        if let Some(journal) = &self.journal {
-            journal.arrived(|_| format!("{ANSWERED}\n"));
-        }
     }
 
     fn record(&mut self, place: &dyn Node, identity: Option<ItemIdentity>, is_sure: bool) {
@@ -201,14 +187,15 @@ impl Arrivals {
     /// Adds `arrival`, by the digest of its folded address and by who it is.
     fn insert(&mut self, folded: u64, identity: Option<ItemIdentity>, arrival: Arrival) {
         let arrival = Arc::new(arrival);
+        // The answer to a move takes the place of the question.
+        let push = |alike: &mut Vec<Arc<Arrival>>| {
+            alike.pop_if(|last| !last.is_sure && last.address == arrival.address);
+            alike.push(Arc::clone(&arrival));
+        };
         if let Some(identity) = identity {
-            let same = Arc::make_mut(&mut self.by_identity).entry(identity).or_default();
-            same.push(Arc::clone(&arrival));
+            push(Arc::make_mut(&mut self.by_identity).entry(identity).or_default());
         }
-        Arc::make_mut(&mut self.by_address)
-            .entry(folded)
-            .or_default()
-            .push(arrival);
+        push(Arc::make_mut(&mut self.by_address).entry(folded).or_default());
     }
 
     /// Whether an item is at `place` that the run put there, or that is
@@ -230,60 +217,45 @@ impl Arrivals {
         identity: Option<ItemIdentity>,
         cancel: &Cancellation,
     ) -> bool {
-        self.finds(place, identity, |_| true, cancel)
+        self.held(place, identity, cancel) != Held::No
     }
 
-    /// Whether the item at `place` is one that an interrupted run put there.
-    /// The record of a move that got no answer is enough only for an item
-    /// who is `identity` in it too.
+    /// Whether the item at `place` is, or is inside, an arrival from another
+    /// item than the one on its way: one who is `identity`, or one at that
+    /// address, where a move that got no answer proves nothing.
     pub(crate) fn held(
         &self,
         place: &dyn Node,
         identity: Option<ItemIdentity>,
         cancel: &Cancellation,
     ) -> Held {
-        if self.finds(place, identity, |arrival| arrival.is_sure, cancel) {
-            Held::Yes
-        } else if self.holds_known(place, identity, cancel) {
-            Held::Maybe
-        } else {
-            Held::No
-        }
-    }
-
-    /// Whether the item at `place` is, or is inside, an arrival from another
-    /// item than the one on its way: one who is `identity`, or one at that
-    /// address which `counts`.
-    fn finds(
-        &self,
-        place: &dyn Node,
-        identity: Option<ItemIdentity>,
-        counts: impl Fn(&Arrival) -> bool,
-        cancel: &Cancellation,
-    ) -> bool {
+        let mut held = Held::No;
         if self.by_address.is_empty() {
-            return false;
+            return held;
         }
         let address = as_file_uri(&place.uri());
         let source = self.source_of(&address);
         let same = identity.and_then(|identity| self.by_identity.get(&identity));
         let mut same = same.into_iter().flatten();
         if same.any(|arrival| !arrival.came_from(&source) && !are_hard_links(place, arrival, cancel)) {
-            return true;
+            return Held::Yes;
         }
         let folded = folded(&address);
         let (mut address, mut source) = (folded.as_str(), source.as_str());
         let mut above = None;
         loop {
             let item = above.as_deref().unwrap_or(place);
-            let mut alike = self.by_address.get(&digest(address)).into_iter().flatten();
-            if alike.any(|arrival| {
-                !arrival.came_from(source) && counts(arrival) && is_same_item(item, &arrival.address, cancel)
-            }) {
-                return true;
+            for arrival in self.by_address.get(&digest(address)).into_iter().flatten() {
+                let counts = arrival.is_sure || held == Held::No;
+                if counts && !arrival.came_from(source) && is_same_item(item, &arrival.address, cancel) {
+                    if arrival.is_sure {
+                        return Held::Yes;
+                    }
+                    held = Held::Maybe;
+                }
             }
             let (Some((folder, _)), Some(parent)) = (address.rsplit_once('/'), item.parent()) else {
-                return false;
+                return held;
             };
             address = folder;
             source = source.rsplit_once('/').map_or(source, |(folder, _)| folder);
@@ -323,15 +295,26 @@ fn are_hard_links(place: &dyn Node, arrival: &Arrival, cancel: &Cancellation) ->
         && node_at(place, &arrived).is_some_and(|arrived| is_listed(arrived.as_ref(), cancel))
 }
 
-/// The address `known`; of a digest, the one in the folder of `item` that
-/// has it. `None` where the folder lists none, which proves nothing.
+/// The address `known`; of a digest, the one that has it and is spelled
+/// like that of `item` but for one name, of `item` or of a folder above.
+/// `None` where none is listed, which proves nothing.
 fn spelled(item: &dyn Node, known: &Address, cancel: &Cancellation) -> Option<String> {
     match known {
         Address::Known(address) => Some(address.clone()),
         Address::Digest(_) => {
-            let children = item.parent()?.children(Some(cancel)).ok()?;
-            let mut addresses = children.iter().map(|child| as_file_uri(&child.uri()));
-            addresses.find(|address| known.is(address))
+            let address = as_file_uri(&item.uri());
+            let mut above = address.as_str();
+            let mut folder = item.parent()?;
+            loop {
+                let inside = &address[above.len()..];
+                let children = folder.children(Some(cancel)).ok()?;
+                let mut alike = children.iter().map(|child| as_file_uri(&child.uri()) + inside);
+                if let Some(found) = alike.find(|address| known.is(address)) {
+                    return Some(found);
+                }
+                above = above.rsplit_once('/')?.0;
+                folder = folder.parent()?;
+            }
         }
     }
 }
@@ -427,7 +410,7 @@ fn digest(address: &str) -> u64 {
 /// folded one and of its original's, and its device and inode, all in hex;
 /// `-` for an unknown identity, and before the digest of an original that
 /// is gone after a move. After [`UNSURE`], the line is of a move that was
-/// asked for, and [`ANSWERED`] in a line after it says that it was made.
+/// asked for; once it was made, there is one without that mark too.
 fn line(
     address: u64,
     folded: u64,

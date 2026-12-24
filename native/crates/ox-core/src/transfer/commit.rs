@@ -220,7 +220,7 @@ impl Replacement<'_> {
                 Some(modes) => publish_staged(source, destination, modes, self.cancel)?,
                 None => source.move_native(destination, Some(self.cancel))?,
             }
-            self.arrivals.answered();
+            self.arrivals.add(destination, identity);
             return Ok(false);
         };
         let incoming = source.info(Some(self.cancel))?;
