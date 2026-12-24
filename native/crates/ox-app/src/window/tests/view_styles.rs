@@ -84,8 +84,8 @@ fn each_folder_keeps_its_own_style_when_asked() {
     test.window.apply_style(&style);
     test.window.remember_style();
     wait_until("the folder's style to be saved", || {
-        test.context
-            .settings_data()
+        Settings::open(test.settings_directory())
+            .data()
             .preferences
             .view_for(&fixture.uri())
             .sort

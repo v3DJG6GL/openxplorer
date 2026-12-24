@@ -445,8 +445,13 @@ impl AppContext {
         change: Change,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
+        self.settings().change(change, self.announcing_places(reply));
+    }
+
+    /// `reply`, then, once saved, `places-changed` for every window.
+    fn announcing_places(&self, reply: impl FnOnce(Result<(), SettingsError>) + 'static) -> Reply {
         let context = self.downgrade();
-        let after: Reply = Box::new(move |result| {
+        Box::new(move |result| {
             let succeeded = result.is_ok();
             reply(result);
             if !succeeded {
@@ -455,8 +460,7 @@ impl AppContext {
             if let Some(context) = context.upgrade() {
                 context.notify_places_changed();
             }
-        });
-        self.settings().change(change, after);
+        })
     }
 
     /// Saves every valid value of `update` off the main thread, as
@@ -547,7 +551,8 @@ impl AppContext {
     }
 
     /// Saves `properties` as the display style of `uri` with `scope` off
-    /// the main thread (VIEW-020); `reply` hears the outcome.
+    /// the main thread (VIEW-020); every tab and window shows the folder
+    /// in it from now on. `reply` hears the outcome.
     pub(crate) fn remember_view(
         &self,
         uri: String,
@@ -555,10 +560,8 @@ impl AppContext {
         scope: ViewScope,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
-        let change: Change = Box::new(move |settings: &mut Settings| {
-            settings.remember_view(&uri, properties, scope).map(|_| ())
-        });
-        self.change_settings(change, reply);
+        self.settings()
+            .remember_view(uri, properties, scope, self.announcing_places(reply));
     }
 
     /// Optimizes the folder at `uri` for `template`, and its sub-folders

@@ -20,7 +20,7 @@ use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
-use super::view_properties::{read_folder_views, FolderView, ViewProperties};
+use super::view_properties::{read_folder_views, FolderView, ViewProperties, ViewScope};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
@@ -1815,6 +1815,23 @@ impl Preferences {
             own.column_widths = style.column_widths.take();
         }
         own
+    }
+
+    /// Keeps a folder or shared display style, without saving it. A style
+    /// for every folder (Windows' Apply to Folders) also becomes Downloads'
+    /// Group by, which is otherwise kept apart from the shared style
+    /// (VIEW-022).
+    pub fn remember_view(&mut self, uri: &str, properties: ViewProperties, scope: ViewScope) {
+        if scope == ViewScope::AllFolders {
+            self.downloads_group_by = Some(properties.grouping());
+        }
+        super::view_properties::remember(
+            &mut self.folder_views,
+            &mut self.view_defaults,
+            uri,
+            properties,
+            scope,
+        );
     }
 
     /// The display style `uri` is shown in: its own when each folder

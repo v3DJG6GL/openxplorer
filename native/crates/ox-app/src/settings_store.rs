@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::{gio, glib};
-use ox_core::settings::{Settings, SettingsData, SettingsError};
+use ox_core::settings::{Settings, SettingsData, SettingsError, ViewProperties, ViewScope};
 
 /// A change applied to a copy of the settings on a worker thread.
 pub(crate) type Change = Box<dyn FnOnce(&mut Settings) -> Result<(), SettingsError> + Send>;
@@ -29,12 +29,22 @@ struct QueuedChange {
     reply: Reply,
 }
 
+/// A display style chosen for `uri`, still on its way to the file.
+#[derive(Debug)]
+struct UnsavedView {
+    uri: String,
+    properties: ViewProperties,
+    scope: ViewScope,
+}
+
 /// The settings every window shares, with a queue of pending changes.
 pub(crate) struct SettingsStore {
     /// The data as last read or successfully changed.
     settings: RefCell<Settings>,
     /// Changes waiting for the one on the worker to finish.
     pending: RefCell<VecDeque<QueuedChange>>,
+    /// The display styles whose changes have not finished, oldest first.
+    unsaved_views: RefCell<VecDeque<UnsavedView>>,
     /// A change is running on the worker thread.
     worker_busy: Cell<bool>,
 }
@@ -45,6 +55,7 @@ impl std::fmt::Debug for SettingsStore {
             .debug_struct("SettingsStore")
             .field("settings", &self.settings)
             .field("pending", &self.pending.borrow().len())
+            .field("unsaved_views", &self.unsaved_views)
             .field("worker_busy", &self.worker_busy.get())
             .finish()
     }
@@ -56,13 +67,21 @@ impl SettingsStore {
         Rc::new(Self {
             settings: RefCell::new(settings),
             pending: RefCell::new(VecDeque::new()),
+            unsaved_views: RefCell::new(VecDeque::new()),
             worker_busy: Cell::new(false),
         })
     }
 
-    /// A copy of the data as last read or changed.
+    /// A copy of the data as last read or changed, with the display styles
+    /// chosen since: a save can take a second on a busy disk, and a tab
+    /// that shows the folder meanwhile must not go back to its old style.
     pub(crate) fn data(&self) -> SettingsData {
-        self.settings.borrow().data().clone()
+        let mut data = self.settings.borrow().data().clone();
+        for view in self.unsaved_views.borrow().iter() {
+            data.preferences
+                .remember_view(&view.uri, view.properties.clone(), view.scope);
+        }
+        data
     }
 
     /// The settings folder (`~/.config/winspace`), which also keeps the
@@ -83,6 +102,34 @@ impl SettingsStore {
             .borrow_mut()
             .push_back(QueuedChange { change, reply });
         self.run_next();
+    }
+
+    /// Queues saving `properties` as the display style of `uri` with
+    /// `scope`. [`data`](Self::data) holds it at once, and no longer if it
+    /// cannot be saved; `reply` hears the outcome.
+    pub(crate) fn remember_view(
+        self: &Rc<Self>,
+        uri: String,
+        properties: ViewProperties,
+        scope: ViewScope,
+        reply: Reply,
+    ) {
+        self.unsaved_views.borrow_mut().push_back(UnsavedView {
+            uri: uri.clone(),
+            properties: properties.clone(),
+            scope,
+        });
+        let store = Rc::downgrade(self);
+        self.change(
+            Box::new(move |settings| settings.remember_view(&uri, properties, scope).map(|_| ())),
+            Box::new(move |result| {
+                // Changes finish in the order queued, so this is the oldest.
+                if let Some(store) = store.upgrade() {
+                    store.unsaved_views.borrow_mut().pop_front();
+                }
+                reply(result);
+            }),
+        );
     }
 
     /// Queues a re-read of the file, for changes the Python app or another
@@ -188,6 +235,36 @@ mod tests {
         wait_until("the change to finish", || outcome.borrow().is_some());
         assert_eq!(*outcome.borrow(), Some(false), "the reply hears the failure");
         assert_eq!(store.data().preferences.text_size, 100);
+    }
+
+    /// A chosen display style counts at once, and no longer once it could
+    /// not be saved.
+    ///
+    /// parity: VIEW-020
+    #[gtk::test]
+    fn a_view_counts_until_saving_it_fails() {
+        let directory = tempfile::tempdir().expect("a settings directory");
+        let settings = directory.path().join("settings");
+        let store = SettingsStore::new(Settings::open(&settings));
+        // A file where the settings folder goes: nothing can be saved.
+        std::fs::write(&settings, "").expect("a file");
+        let folder = "file:///fixture/Pictures";
+        let tiles = ViewProperties {
+            mode: "tiles".to_owned(),
+            ..ViewProperties::default()
+        };
+        let outcome = Rc::new(Cell::new(None));
+        let heard = Rc::clone(&outcome);
+        store.remember_view(
+            folder.to_owned(),
+            tiles,
+            ViewScope::Folder,
+            Box::new(move |result| heard.set(Some(result.is_ok()))),
+        );
+        assert_eq!(store.data().preferences.view_for(folder).mode, "tiles");
+        wait_until("the save to fail", || outcome.get().is_some());
+        assert_eq!(outcome.get(), Some(false));
+        assert_eq!(store.data().preferences.view_for(folder).mode, "details");
     }
 
     /// parity: SIDE-022

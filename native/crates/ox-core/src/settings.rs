@@ -517,9 +517,8 @@ impl Settings {
         Ok(())
     }
 
-    /// Saves a folder or shared display style. A style for every folder
-    /// (Windows' Apply to Folders) also becomes Downloads' Group by, which
-    /// is otherwise kept apart from the shared style (VIEW-022).
+    /// Saves a folder or shared display style, as
+    /// [`Preferences::remember_view`] keeps it.
     ///
     /// # Errors
     ///
@@ -531,18 +530,8 @@ impl Settings {
         scope: ViewScope,
     ) -> Result<Preferences, SettingsError> {
         self.mutate(|data| {
-            let preferences = &mut data.preferences;
-            if scope == ViewScope::AllFolders {
-                preferences.downloads_group_by = Some(properties.grouping());
-            }
-            view_properties::remember(
-                &mut preferences.folder_views,
-                &mut preferences.view_defaults,
-                uri,
-                properties,
-                scope,
-            );
-            Ok(preferences.clone())
+            data.preferences.remember_view(uri, properties, scope);
+            Ok(data.preferences.clone())
         })
     }
 
