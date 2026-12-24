@@ -5046,6 +5046,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/twox-hash/twox-hash-2.1.4.crate",
+        "sha256": "5283634e518fe9e82c7b20520bb4bc209009fd16c82077c802f8111ecbb0117a",
+        "dest": "cargo/vendor/twox-hash-2.1.4"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"5283634e518fe9e82c7b20520bb4bc209009fd16c82077c802f8111ecbb0117a\", \"files\": {}}",
+        "dest": "cargo/vendor/twox-hash-2.1.4",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/typenum/typenum-1.20.1.crate",
         "sha256": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
         "dest": "cargo/vendor/typenum-1.20.1"

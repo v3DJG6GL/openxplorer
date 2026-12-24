@@ -65,8 +65,9 @@ lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "o
 # PPMd, and "deflate", which would turn on flate2's zlib-rs backend.
 sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["compress", "bzip2"] }
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
-# decoders above.
-ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+# decoders above. "hash" computes the checksum a frame ends with; it brings
+# twox-hash (pure Rust, MIT).
+ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"] }
 # Bulk rename's find and replace (OPS-053) and the file organizer's name
 # patterns (ORG-001). Pure Rust, MIT or Apache-2.0, matching in linear time;
 # every pattern is compiled with a size limit, so a pathological one is refused.

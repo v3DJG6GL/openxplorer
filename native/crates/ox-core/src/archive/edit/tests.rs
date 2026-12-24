@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::archive::source::open_archive;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 
@@ -514,4 +515,31 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
         }
     }
     assert_eq!(contents(&path).len(), 5);
+}
+
+/// A TAR whose data does not match its checksum is not written anew, with
+/// a checksum of the damaged data.
+///
+/// parity: ARC-013, ARC-030
+#[test]
+fn a_damaged_tar_is_not_edited() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "Bundle.tar.gz");
+    let mut damaged = fs::read(&path).unwrap();
+    // The checksum is in front of the size, the last four bytes.
+    let checksum = damaged.len() - 8;
+    damaged[checksum] ^= 1;
+    fs::write(&path, &damaged).unwrap();
+
+    let refused = edit(
+        &path,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        },
+    );
+
+    assert_eq!(refused.unwrap_err(), ArchiveError::DamagedArchive);
+    assert_eq!(fs::read(&path).unwrap(), damaged);
+    assert!(staging_files(root.path()).is_empty());
 }

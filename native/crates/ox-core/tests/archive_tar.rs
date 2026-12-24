@@ -5,12 +5,13 @@
 mod archive_support;
 
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 
 use ox_core::archive::{ArchiveBrowser, ArchiveError};
 
-use archive_support::{file_uri, opener, ExtractionFixture};
+use archive_support::{file_uri, incompressible_bytes, opener, ExtractionFixture};
 
 /// Writes `path` with Python's `tarfile` in `mode` (`w:gz`, `w:xz`,
 /// `w:bz2`, `w`): a folder `Docs` with `Guide.txt`, and with `link` a
@@ -129,4 +130,110 @@ fn a_tar_bomb_is_refused_before_anything_is_written() {
     let cancel = ox_core::transfer::Cancellation::new();
     let inspected = fixture.extractor().inspect(&fixture.archive_uri(), &cancel);
     assert_eq!(inspected.unwrap_err(), ArchiveError::MemberTooLarge);
+}
+
+/// Packs its argument into one gzip member, bzip2, XZ or Zstandard stream.
+type Pack = fn(&[u8]) -> Vec<u8>;
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed.write_all(data).expect("packs");
+    packed.finish().expect("packs")
+}
+
+fn bzip2(data: &[u8]) -> Vec<u8> {
+    let mut packed = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+    packed.write_all(data).expect("packs");
+    packed.finish().expect("packs")
+}
+
+fn xz(data: &[u8]) -> Vec<u8> {
+    let options = lzma_rust2::XzOptions::with_preset(0);
+    let mut packed = lzma_rust2::XzWriter::new(Vec::new(), options).expect("a writer");
+    packed.write_all(data).expect("packs");
+    packed.finish().expect("packs")
+}
+
+fn zstandard(data: &[u8]) -> Vec<u8> {
+    ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest)
+}
+
+/// A TAR of `data.bin` with `data`, not compressed.
+fn tar_with(data: &[u8]) -> Vec<u8> {
+    let temporary = tempfile::tempdir().expect("a temporary folder");
+    fs::write(temporary.path().join("data.bin"), data).expect("the data");
+    let output = Command::new("tar")
+        .args(["-cf", "-", "-C"])
+        .arg(temporary.path())
+        .arg("data.bin")
+        .output()
+        .expect("GNU tar is required to write reference archives");
+    assert!(output.status.success());
+    output.stdout
+}
+
+/// A bit that changed in a file's data, which only the checksum at the end
+/// of the compressed stream tells, refuses the archive before anything is
+/// written, as `tar` refuses it.
+///
+/// parity: ARC-013, ARC-024
+#[test]
+fn a_tar_whose_data_does_not_match_its_checksum_is_refused() {
+    let data = incompressible_bytes(300_000);
+    for (pack, name) in [
+        (gzip as Pack, "gzip"),
+        (bzip2, "bzip2"),
+        (xz, "XZ"),
+        (zstandard, "Zstandard"),
+    ] {
+        let fixture = ExtractionFixture::new();
+        let mut archive = pack(&tar_with(&data));
+        fs::write(&fixture.archive, &archive).expect("the archive");
+        fixture.extract("Unpacked").expect(name);
+        let unpacked = fixture.destination.join("Unpacked");
+        assert!(fs::read(unpacked.join("data.bin")).expect("extracted") == data);
+        fs::remove_dir_all(unpacked).expect("removed");
+        let middle = archive.len() / 2;
+        archive[middle] ^= 1;
+        fs::write(&fixture.archive, archive).expect("the archive");
+
+        let refused = fixture.extract("Unpacked");
+
+        assert_eq!(refused.unwrap_err(), ArchiveError::DamagedArchive, "{name}");
+        fixture.assert_no_output();
+        let cancel = ox_core::transfer::Cancellation::new();
+        let inspected = fixture.extractor().inspect(&fixture.archive_uri(), &cancel);
+        assert_eq!(inspected.unwrap_err(), ArchiveError::DamagedArchive, "{name}");
+    }
+}
+
+/// What `tar` accepts after an archive is no damage: data after the end
+/// blocks, another compressed member, and zeros or, after bzip2, anything.
+///
+/// parity: ARC-024
+#[test]
+fn a_tar_with_more_after_its_end_extracts() {
+    let tar = tar_with(b"tide");
+    let (start, rest) = tar.split_at(700);
+    let after_the_end = [&tar[..], &incompressible_bytes(3000)].concat();
+    let zeros = [0; 1002];
+    for (archive, name) in [
+        (gzip(&after_the_end), "gzip, data after the end blocks"),
+        (xz(&after_the_end), "XZ, data after the end blocks"),
+        (zstandard(&after_the_end), "Zstandard, data after the end blocks"),
+        ([gzip(start), gzip(rest), gzip(b"")].concat(), "gzip members"),
+        ([bzip2(start), bzip2(rest)].concat(), "bzip2 streams"),
+        ([&gzip(&tar)[..], &zeros].concat(), "gzip, zeros"),
+        ([&bzip2(&tar)[..], &zeros].concat(), "bzip2, zeros"),
+        ([&bzip2(&tar)[..], b"flotsam"].concat(), "bzip2, text"),
+        ([&xz(&tar)[..], &zeros[..1000]].concat(), "XZ, zeros"),
+    ] {
+        let fixture = ExtractionFixture::new();
+        fs::write(&fixture.archive, archive).expect("the archive");
+
+        fixture.extract("Unpacked").expect(name);
+
+        let extracted = fs::read(fixture.destination.join("Unpacked/data.bin"));
+        assert_eq!(extracted.expect(name), b"tide");
+    }
 }

@@ -47,7 +47,7 @@ use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::progress::JobProgress;
-use super::source::{open_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
+use super::source::{open_whole_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
@@ -255,7 +255,7 @@ impl ArchiveEditor {
             crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
             0.0,
         );
-        let mut archive = open_archive(&opener, &uri, cancel)?;
+        let mut archive = open_whole_archive(&opener, &uri, cancel)?;
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
         let added = match edit {

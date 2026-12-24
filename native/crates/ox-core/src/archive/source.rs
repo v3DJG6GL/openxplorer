@@ -216,6 +216,28 @@ pub(super) fn open_archive(
     Ok(OpenedArchive::Zip(archive))
 }
 
+/// [`open_archive`] for a caller that writes what the members hold: a
+/// compressed TAR is read to its end, where the checksum of its data is.
+/// Listing the members or reading one does without.
+///
+/// # Errors
+///
+/// As [`open_archive`], and for data that does not match its checksum.
+pub(super) fn open_whole_archive(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<OpenedArchive, ArchiveError> {
+    let mut archive = open_archive(opener, uri, cancel)?;
+    if let OpenedArchive::Tar(tar) = &mut archive {
+        if tar.compression() != TarCompression::None {
+            tar.read_to_end()
+                .map_err(|error| error.unless_cancelled(cancel))?;
+        }
+    }
+    Ok(archive)
+}
+
 /// A RAR, by its signature, or an ISO 9660 image, by its first volume
 /// descriptor; a file named as either that is none is not read as a ZIP.
 fn open_rar_or_iso(

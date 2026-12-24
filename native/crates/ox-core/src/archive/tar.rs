@@ -15,7 +15,7 @@ mod zstd;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::rc::Rc;
 
 use super::source::ArchiveStream;
@@ -118,6 +118,15 @@ impl Read for ZstdFrames {
                 if count > 0 || buffer.is_empty() {
                     return Ok(count);
                 }
+                // The frame ended; the decoder leaves it to its caller to
+                // compare the checksums.
+                let expected = frame.decoder.get_checksum_from_data();
+                if expected.is_some() && expected != frame.decoder.get_calculated_checksum() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "wrong Zstandard checksum",
+                    ));
+                }
                 self.frame = None;
             }
             if self.source.is_at_end()? {
@@ -141,6 +150,39 @@ impl Read for ZstdFrames {
                 Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, error.to_string())),
             }
         }
+    }
+}
+
+/// The gzip members or bzip2 streams of a file, one after the other, each
+/// read by a decoder of its own. As for `tar`, what follows them and starts
+/// no other, such as the zeros that fill up a tape, is not the archive's.
+struct Joined<D> {
+    /// `None` after the last one.
+    decoder: Option<D>,
+    /// What each starts with.
+    signature: &'static [u8],
+    decode: fn(BufReader<SharedStream>) -> D,
+    into_source: fn(D) -> BufReader<SharedStream>,
+}
+
+impl<D: Read> Read for Joined<D> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        while let Some(decoder) = &mut self.decoder {
+            let count = decoder.read(buffer)?;
+            if count > 0 || buffer.is_empty() {
+                return Ok(count);
+            }
+            let source = self.decoder.take().map(self.into_source);
+            if let Some(mut source) = source {
+                let next = source.fill_buf()?;
+                // The buffer may end within the signature.
+                let seen = next.len().min(self.signature.len());
+                if seen > 0 && next[..seen] == self.signature[..seen] {
+                    self.decoder = Some((self.decode)(source));
+                }
+            }
+        }
+        Ok(0)
     }
 }
 
@@ -301,7 +343,8 @@ impl TarArchive {
 
     /// Reads the stream after the end blocks to its end, so that a source
     /// that says only at its end whether it was whole (a program
-    /// converting another archive into this TAR) has said so.
+    /// converting another archive into this TAR, or a compressed stream
+    /// with its checksum there) has said so.
     ///
     /// # Errors
     ///
@@ -488,8 +531,18 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
     let source = source.clone();
     match compression {
         TarCompression::None => Box::new(source),
-        TarCompression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(source)),
-        TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
+        TarCompression::Gzip => Box::new(Joined {
+            decoder: Some(flate2::bufread::GzDecoder::new(BufReader::new(source))),
+            signature: &[0x1f, 0x8b],
+            decode: flate2::bufread::GzDecoder::new,
+            into_source: flate2::bufread::GzDecoder::into_inner,
+        }),
+        TarCompression::Bzip2 => Box::new(Joined {
+            decoder: Some(bzip2::bufread::BzDecoder::new(BufReader::new(source))),
+            signature: b"BZh",
+            decode: bzip2::bufread::BzDecoder::new,
+            into_source: bzip2::bufread::BzDecoder::into_inner,
+        }),
         TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
             source,
             true,
@@ -555,7 +608,10 @@ fn padded(size: u64) -> Result<u64, ArchiveError> {
 /// Distinguishes damaged data from a decoder's memory limit.
 fn damaged(error: io::Error) -> ArchiveError {
     match error.kind() {
-        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => ArchiveError::DamagedArchive,
+        // The gzip and bzip2 decoders call damaged data invalid input.
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
+            ArchiveError::DamagedArchive
+        }
         io::ErrorKind::OutOfMemory => ArchiveError::DecoderMemoryLimit,
         _ => error.into(),
     }
