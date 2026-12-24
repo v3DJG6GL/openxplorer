@@ -536,7 +536,7 @@ impl DetailsView {
     /// ([`super::unresized`]); a column whose cells draw something else
     /// than their text measures it in [`Self::content_width`].
     pub(crate) fn content_widths(&self, column: SortColumn) -> Vec<i32> {
-        let Some(model) = self.column_view().model() else {
+        let Some(model) = self.row_model().items() else {
             return Vec::new();
         };
         let measure = self.cell_measure();
@@ -751,7 +751,7 @@ mod tests {
         }
         model.set_store(Some(&store));
         let view = DetailsView::new(&model, &CellOwners::new());
-        view.column_view().set_model(Some(model.selection()));
+        view.set_model(Some(model.selection()));
         (view, model)
     }
 
