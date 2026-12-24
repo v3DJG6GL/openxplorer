@@ -35,6 +35,7 @@ use gio::prelude::*;
 use super::context::{on_worker, OperationContext};
 use super::create::name_taken_or;
 use super::error::OpsError;
+use super::recycle_bin::target_in;
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::shortcuts::{create_shortcut_named, ShortcutNames};
@@ -192,9 +193,10 @@ pub async fn create_link(request: &NewLink, context: &OperationContext) -> Resul
 fn create_link_blocking(request: &NewLink, context: &OperationContext) -> Result<CreatedLink, OpsError> {
     let folder_uri = normalise(&request.folder)?;
     context.protection.check(&folder_uri)?;
-    let folder = gio::File::for_uri(&folder_uri)
-        .path()
-        .ok_or_else(|| OpsError::failed(crate::i18n::gettext(NOT_LOCAL_FOLDER)))?;
+    let folder = gio::File::for_uri(&folder_uri);
+    if folder.path().is_none() {
+        return Err(OpsError::failed(crate::i18n::gettext(NOT_LOCAL_FOLDER)));
+    }
     // A relative target is relative to the link's folder, as the system
     // resolves it; an address becomes a `.desktop` link.
     let target = match shortcut_location(&request.target, &folder_uri)? {
@@ -207,15 +209,27 @@ fn create_link_blocking(request: &NewLink, context: &OperationContext) -> Result
         "" => default_link_name(&target)?,
         typed => typed.to_owned(),
     };
-    validate_name(&name)?;
-    let link = folder.join(&name);
+    let link = new_link_path(&folder, &name)?;
     symlink(&target, &link).map_err(|error| name_taken_or(error.into(), &name))?;
     Ok(CreatedLink { uri: file_uri(&link) })
 }
 
+/// The local path of a new link `name` in `folder`.
+///
+/// # Errors
+///
+/// An invalid name, one that leads elsewhere on a share, or a folder
+/// without a local path.
+fn new_link_path(folder: &gio::File, name: &str) -> Result<PathBuf, OpsError> {
+    validate_name(name)?;
+    target_in(folder, name)?
+        .path()
+        .ok_or_else(|| OpsError::failed(crate::i18n::gettext(NOT_LOCAL_FOLDER)))
+}
+
 /// Writes the `.desktop` link `<name>.desktop` to `address` in `folder`,
 /// named `name` or what the wizard proposes, never replacing anything.
-fn create_address_link(folder: &Path, name: &str, address: &str) -> Result<CreatedLink, OpsError> {
+fn create_address_link(folder: &gio::File, name: &str, address: &str) -> Result<CreatedLink, OpsError> {
     use std::io::Write;
 
     let location = ShortcutLocation::Address(address.to_owned());
@@ -224,7 +238,7 @@ fn create_address_link(folder: &Path, name: &str, address: &str) -> Result<Creat
         typed => typed.to_owned(),
     };
     let file_name = format!("{name}.desktop");
-    validate_name(&file_name)?;
+    let path = new_link_path(folder, &file_name)?;
     let entry = glib::KeyFile::new();
     let group = "Desktop Entry";
     entry.set_string(group, "Type", "Link");
@@ -236,7 +250,6 @@ fn create_address_link(folder: &Path, name: &str, address: &str) -> Result<Creat
         "text-html"
     };
     entry.set_string(group, "Icon", icon);
-    let path = folder.join(&file_name);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -495,6 +508,21 @@ mod tests {
         );
     }
 
+    /// A share would write the link into a hidden part of the file `12`.
+    ///
+    /// parity: OPS-004, XFER-028
+    #[test]
+    fn a_new_link_with_a_colon_is_refused_on_a_share() {
+        let refusal = "A file name can't contain any of the following characters: \\ / : * ? \" < > |";
+        let share = gio::File::for_uri("smb://nas.example/Projects");
+
+        let to_address = create_address_link(&share, "12:30", "https://example.com/");
+        let to_item = new_link_path(&share, "12:30");
+
+        assert_eq!(to_address, Err(OpsError::failed(refusal)));
+        assert_eq!(to_item, Err(OpsError::failed(refusal)));
+    }
+
     /// parity: DND-019
     #[test]
     fn items_and_folders_that_are_not_local_get_no_links() {
@@ -515,5 +543,19 @@ mod tests {
 
         assert!(matches!(refused, Err(OpsError::Failed(message)) if message == NOT_LOCAL_FOLDER));
         assert_eq!(outcome.result.errors, [format!("a.txt: {NOT_LOCAL_ITEM}")]);
+
+        let elsewhere = "smb://nas/share/a%5Cb.txt";
+        let refused = create_shortcut_named(
+            elsewhere,
+            &file_uri(folder.path()),
+            None,
+            ShortcutNames::WholeName,
+        );
+        let refusal = "A name cannot contain slashes or control characters.";
+        assert_eq!(
+            refused,
+            Err(OpsError::failed(refusal)),
+            "never a link to b.txt in a"
+        );
     }
 }

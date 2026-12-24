@@ -37,11 +37,12 @@ use gio::prelude::*;
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
 use super::links::LinkRequest;
+use super::recycle_bin::target_in;
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
 use crate::location::{
-    file_uri, fitted_name, kept_both_name, normalise, validate_name, ItemKind, LocationError,
+    file_uri, fitted_name, kept_both_name, normalise, normalise_item, validate_name, ItemKind, LocationError,
 };
 use crate::network::local_path;
 use crate::transfer::{TransferMode, MAX_ITEMS};
@@ -149,7 +150,7 @@ pub fn create_shortcut_named(
     name: Option<&str>,
     names: ShortcutNames,
 ) -> Result<String, OpsError> {
-    let target_uri = normalise(target_uri)?;
+    let target_uri = normalise_item(target_uri)?;
     let folder = gio::File::for_uri(&normalise(folder_uri)?);
     let target = gio::File::for_uri(&target_uri);
     let info = target.query_info(
@@ -169,7 +170,7 @@ pub fn create_shortcut_named(
         // A long name loses whole characters before its extension, so the
         // extension and " - Shortcut (2)" are kept within 255 bytes.
         let candidate = names.candidate(&name, number, kind)?;
-        let link = folder.child(&candidate);
+        let link = target_in(&folder, &candidate)?;
         match link.make_symbolic_link(&path, gio::Cancellable::NONE) {
             Ok(()) => return Ok(link_uri(&link)),
             Err(error) if error.matches(gio::IOErrorEnum::Exists) => {}

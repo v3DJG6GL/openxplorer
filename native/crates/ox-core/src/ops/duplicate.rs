@@ -21,7 +21,7 @@ use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, TransferOutcome};
 use super::undo::UndoRecord;
 use crate::gio_node::GioNode;
-use crate::location::require_item_uri;
+use crate::location::selected_item_uri;
 use crate::transfer::{ConflictPolicy, Node, Operation, Progress, TransferEngine, TransferMode, MAX_ITEMS};
 
 /// Duplicates each of `uris` in its own folder, sending throttled progress
@@ -128,7 +128,7 @@ fn group_by_folder(uris: &[String]) -> Result<Vec<FolderGroup>, OpsError> {
     let mut groups = FolderGroups::default();
     for uri in uris {
         // OPS-035: a whole share or device is not an item to copy.
-        let item = require_item_uri(uri)?;
+        let item = selected_item_uri(uri)?;
         let Some(folder) = GioNode::new(&item).parent() else {
             return Err(OpsError::failed(crate::i18n::gettext(
                 "Filesystem roots cannot be copied, moved or trashed as items.",
