@@ -681,6 +681,27 @@ fn a_share_that_comes_back_later_keeps_the_moved_file() {
     }
 }
 
+/// The connection breaks at the first deletion of the old file, and the
+/// answer to the second is lost: the share did not refuse it, and the new
+/// file stays.
+///
+/// parity: XFER-010, XFER-026
+#[test]
+fn a_second_deletion_without_an_answer_keeps_the_new_file() {
+    // After the rename aside and the installation; the copy comes first, or
+    // the move's try that overwrites nothing.
+    for way in [Way::Move, Way::Copy] {
+        let trouble = |at, cut| Trouble { at, cut, outage: 0 };
+        let troubles = [trouble(3, Cut::Before), trouble(4, Cut::After)];
+        let scene = Scene::new(Place::Share, FILE, way, &troubles);
+        let result = scene.run().expect("no kill");
+        let case = format!("{way:?}: {result:?}");
+        scene.check(&result, &case);
+        assert!(result.errors.is_empty(), "{case}");
+        assert_eq!(scene.there("plan.txt").as_deref(), Some("new plan.txt"), "{case}");
+    }
+}
+
 /// The app is killed at a changing call. What is there is found from the
 /// journal, and the resumed run finishes the Replace; the old file it had
 /// renamed aside stays, and is named with the name it had.

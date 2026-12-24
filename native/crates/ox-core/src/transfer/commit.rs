@@ -449,7 +449,15 @@ fn discard_backup(source: &dyn Node, destination: &dyn Node, backup: &dyn Node) 
     let Err(cleanup_error) = backup.delete() else {
         return Ok(());
     };
-    match backup.info(None) {
+    let mut seen = backup.info(None);
+    if seen.is_ok() && destination.is_on_share() {
+        // A connection that broke may be there again.
+        if backup.delete().is_ok() {
+            return Ok(());
+        }
+        seen = backup.info(None);
+    }
+    match seen {
         // It went, but the answer never came.
         Err(query) if already_removed(backup, &query) => return Ok(()),
         Err(_) => {
@@ -463,15 +471,11 @@ fn discard_backup(source: &dyn Node, destination: &dyn Node, backup: &dyn Node) 
         }
         Ok(_) if !destination.is_on_share() => {}
         Ok(_) => {
-            // A connection that broke is there again.
-            let Err(refusal) = backup.delete() else {
-                return Ok(());
-            };
             let is_back = move_back(destination, source).is_ok();
             if is_back && move_back(backup, destination).is_ok() {
                 return Err(TransferError::failed(crate::i18n::format_message(
                     "The server does not let the existing file be deleted. It may be read-only. Nothing was replaced. {error}",
-                    &[("error", &refusal.to_string())],
+                    &[("error", &cleanup_error.to_string())],
                 )));
             }
             // The old file may have its name although the answer never came:
@@ -479,7 +483,7 @@ fn discard_backup(source: &dyn Node, destination: &dyn Node, backup: &dyn Node) 
             let is_undone =
                 is_back && (backup.info(None).is_err() || move_back(source, destination).is_err());
             if is_undone || destination.info(None).is_err() {
-                return Err(interrupted(destination, backup, &refusal));
+                return Err(interrupted(destination, backup, &cleanup_error));
             }
         }
     }
