@@ -471,19 +471,28 @@ fn a_resumed_move_asks_where_the_first_item_may_not_have_arrived() {
         (KilledAt::ShareMove, true, true),
         (KilledAt::ShareAnswer, false, false),
     ] {
-        for (item, file) in [("plan.txt", "plan.txt"), ("Docs", "Docs/plan.txt")] {
+        // What is selected, the file in it, and what meets the other one:
+        // the last two folders merge into one that was there.
+        for (item, file, met) in [
+            ("plan.txt", "plan.txt", "plan.txt"),
+            ("Docs", "Docs/plan.txt", "Docs"),
+            ("Docs", "Docs/plan.txt", "Docs/plan.txt"),
+        ] {
             let folders = Folders::new();
             let (src, dst) = (folders.source(), folders.destination());
             let [one, two] = ["one", "two"].map(|name| src.join(name));
             write(&one.join(file), b"one");
             write(&two.join(file), b"two");
+            if file != item && file == met {
+                write(&dst.join("Docs/old.txt"), b"old");
+            }
             let names = [format!("one/{item}"), format!("two/{item}")];
             let names = names.each_ref().map(String::as_str);
             let transfer = stopped_after(&folders, TransferMode::Move, &names, 1);
             kill_at(killed_at, &src.join("crashed"));
             let mut kept: &[u8] = b"one";
             if is_foreign {
-                fs::rename(dst.join(item), one.join(item)).unwrap();
+                fs::rename(dst.join(met), src.join("not arrived")).unwrap();
                 kept = b"foreign";
                 write(&dst.join(file), kept);
             }
@@ -491,14 +500,10 @@ fn a_resumed_move_asks_where_the_first_item_may_not_have_arrived() {
             let remaining = [file_uri(&two.join(item))];
             let (scan, outcome) = resume(transfer, &remaining);
 
-            let case = format!("{killed_at:?} {is_foreign} {file}: {:?}", outcome.result);
+            let case = format!("{killed_at:?} {is_foreign} {met}: {:?}", outcome.result);
             let asked: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
-            let expected: Vec<&str> = remaining
-                .iter()
-                .filter(|_| is_asked)
-                .map(String::as_str)
-                .collect();
-            assert_eq!(asked, expected, "{case}");
+            let expected = is_asked.then(|| file_uri(&two.join(met)));
+            assert_eq!(asked, Vec::from_iter(expected.as_deref()), "{case}");
             assert_eq!(outcome.result.numbered.len(), usize::from(!is_asked), "{case}");
             assert_eq!(fs::read(dst.join(file)).unwrap(), kept, "{case}");
             assert_eq!(two.join(file).exists(), is_asked, "{case}");

@@ -2730,6 +2730,11 @@ fn an_item_that_never_arrived_is_moved_later() {
             assert_eq!(second.done.len(), 1, "{case}");
             assert_eq!(read(&run.fixture.destination_folder.join(name)), "new", "{case}");
             assert!(!item.exists(), "{case}");
+            // Moved to a free name, it is on record as answered.
+            let folder = run.journals.join(if is_killed { "crashed" } else { "running" });
+            let mut files = fs::read_dir(folder).unwrap().flatten().map(|file| file.path());
+            let record = files.find(|path| path.extension() == Some("arrived".as_ref()));
+            assert!(is_there || read(&record.unwrap()).ends_with("\n+\n"), "{case}");
         }
     }
 }
