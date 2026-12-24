@@ -36,7 +36,8 @@ struct Listing {
     /// By what alike names have in common ([`key_of`]).
     names: HashMap<String, Vec<OsString>>,
     /// Whether the folder takes a stored name and another for one, as far
-    /// as it was tried.
+    /// as it was tried. Under two empty names is the answer for all that
+    /// differ in the case of ASCII letters only.
     tried: HashMap<(OsString, OsString), bool>,
 }
 
@@ -176,7 +177,11 @@ impl StoredNames {
         name: &OsStr,
         cancel: &Cancellation,
     ) -> Result<bool, TransferError> {
-        let pair = (stored.to_owned(), name.to_owned());
+        let pair = if stored.eq_ignore_ascii_case(name) {
+            Default::default()
+        } else {
+            (stored.to_owned(), name.to_owned())
+        };
         let tried = |listing: &Listing| listing.tried.get(&pair).copied();
         if let Some(takes) = self.lock().get(&folder.uri()).and_then(tried) {
             return Ok(takes);
@@ -184,7 +189,7 @@ impl StoredNames {
         // A server with `SIZE` finds the item by the other name too, which
         // saves the trial.
         let takes = folder.child(name).exists(Some(cancel))
-            || !taken_for_one(folder, &[pair.0.clone(), pair.1.clone()], false, cancel)?.is_empty();
+            || !taken_for_one(folder, &[stored.to_owned(), name.to_owned()], false, cancel)?.is_empty();
         if let Some(listing) = self.lock().get_mut(&folder.uri()) {
             listing.tried.insert(pair, takes);
         }

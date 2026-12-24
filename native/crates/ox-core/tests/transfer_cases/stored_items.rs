@@ -273,6 +273,33 @@ fn a_destination_is_listed_once() {
     }
 }
 
+/// A server is asked once whether case makes a name another, not for each.
+///
+/// parity: XFER-002
+#[test]
+fn names_that_differ_only_in_case_are_tried_once() {
+    for kind in [Kind::Server, Kind::LinuxServer] {
+        for case in cases(kind) {
+            let mut setup = case.setup(none());
+            let old = ["A.txt", "B.txt", "C.txt"];
+            for name in old {
+                write(&setup.fixture.destination_folder.join(name), OLD);
+            }
+            let items = setup.selected(&["a.txt", "b.txt", "c.txt"]);
+
+            let result = setup.run(&items, case.request(ConflictPolicy::Skip));
+
+            let made = setup.destination.requests("create_directory");
+            let trials = made
+                .iter()
+                .filter(|path| old.iter().any(|name| path.ends_with(name)));
+            assert_eq!(trials.count(), 1, "{case:?}: {made:?}");
+            let skipped = if kind == Kind::Server { 3 } else { 0 };
+            assert_eq!(result.skipped.len(), skipped, "{case:?}: {result:?}");
+        }
+    }
+}
+
 /// The user learns that the folder is listed, and Cancel stops it.
 ///
 /// parity: XFER-002, OPS-021
