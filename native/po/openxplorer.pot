@@ -3976,7 +3976,27 @@ msgid "{percent}% (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "Ask for a password when compressing to ZIP or 7z"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the Create archive dialog"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the dialog at once, where you choose ZIP, 7z or TAR, the compression level and a password. Off, Compress to is Windows 11's submenu: ZIP File, 7z File, TAR File and Additional options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to › ZIP file and 7z file ask for a password, which can be left empty, and Additional options offers one. The ZIP is encrypted with AES-256 and the 7z with 7-Zip's AES-256, so 7-Zip, WinRAR and other archive managers open them with the same password; the names of the files stay visible. TAR archives can't have a password."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Creating archives"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4004,7 +4024,15 @@ msgid "Opening archives"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "compress to zip 7z tar archive dialog submenu menu create additional options"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "password protect encrypt aes zip 7z 7-zip compress archive secure lock"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4932,6 +4960,10 @@ msgid "Power tools"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Preload folders on hover"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Press Space to quick-preview files"
 msgstr ""
 
@@ -5032,6 +5064,10 @@ msgid "Space shows the item with focus over the window: pictures, videos, text, 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Start listing a folder when the pointer rests on it so it opens faster. Includes folders on connected SMB shares when network thumbnails are on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Symbolic links to folders appear above files with regular folders when Folders first is on. Off: they sort among files, as in Windows 11."
 msgstr ""
 
@@ -5125,6 +5161,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "hover preload folders navigation speed network smb"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -6135,6 +6175,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/ox-app/src/settings_page/startup.rs
+msgid "After you close the last window, OpenXplorer stays in memory for 30 minutes so the next window opens faster. Off, it closes with its last window."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
 msgid "Ask to make OpenXplorer the default file explorer"
 msgstr ""
 
@@ -6144,6 +6188,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Home shows your Quick access folders, the files you opened lately and your favorite files, as in Windows 11, instead of the home folder's contents. Off by default."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "Keep OpenXplorer ready"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
@@ -6188,6 +6236,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "default file explorer file manager prompt ask make default first run start remind me later don't ask again"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "fast start faster startup quick launch background preload memory ram resident running close last window quit speed performance"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
@@ -6679,6 +6731,15 @@ msgid "Updating the archive…"
 msgstr ""
 
 #: crates/ox-app/src/window/archive_password.rs
+msgid "Confirm password:"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Enter a password for “{name}”, or leave it empty to create the archive without one."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_password.rs
 msgid "Password needed"
 msgstr ""
 
@@ -6686,8 +6747,16 @@ msgstr ""
 msgid "Password:"
 msgstr ""
 
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Protect with a password"
+msgstr ""
+
 #: crates/ox-app/src/window/archive_password.rs crates/ox-core/src/archive/error.rs
 msgid "The password is incorrect. Try again."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_password.rs
+msgid "The passwords don't match. Type the same password twice."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -7187,6 +7256,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
 msgid "Files will be added to this archive:"
+msgstr ""
+
+#: crates/ox-app/src/window/compress_dialog.rs
+msgid "Password (optional):"
 msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
@@ -11192,6 +11265,10 @@ msgid "Select files or folders to compress."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "TAR archives can't be password protected. Choose ZIP or 7z instead."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "The archive contains a path unsafe for local/SMB extraction. Nothing was extracted."
 msgstr ""
 
@@ -11972,7 +12049,7 @@ msgstr ""
 msgid "Only files, folders and links can be copied as administrator."
 msgstr ""
 
-#: crates/ox-core/src/gio_node/kernel_copy.rs crates/ox-core/src/transfer/stream_copy.rs
+#: crates/ox-core/src/gio_node/kernel_copy.rs crates/ox-core/src/gio_node/share_copy.rs crates/ox-core/src/transfer/stream_copy.rs
 msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
 msgstr ""
 
@@ -14494,6 +14571,10 @@ msgid "In-app installation requires the installed Debian package and polkit. Use
 msgstr ""
 
 #: crates/ox-core/src/update/installation.rs
+msgid "OpenXplorer's releases are built for x86-64 computers, so this computer can't install them. Build the new version on this computer instead, as native/packaging/README.md in its source explains."
+msgstr ""
+
+#: crates/ox-core/src/update/installation.rs
 msgid "This build is a Flatpak. Update OpenXplorer with GNOME Software or flatpak update."
 msgstr ""
 
@@ -14656,6 +14737,10 @@ msgid "7z archives open like folders, as ZIP and TAR archives do: browse them, o
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "A name being renamed in place no longer closes when you use its own right-click menu, such as Paste or Select All, or switch to another window. Item check boxes are off by default, so a selected item is only highlighted, as in Windows; View > Item check boxes turns them back on. A search word found only in a name's extension no longer matches, so pd no longer finds every PDF."
 msgstr ""
 
@@ -14760,6 +14845,10 @@ msgid "JSON the app reads, such as the update server's answer, can no longer cra
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; Keep OpenXplorer ready in Settings turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Make OpenXplorer default also sends other apps' Open and Save dialogs to OpenXplorer, and GTK 3 apps use them too after the next login. Format on a removable drive opens OpenXplorer's own Format dialog instead of GNOME Disks, and Enter in Extract all extracts. Deleting many files on a share asks the server about each file once instead of three times. A move between drives keeps the source files of a folder it skipped partway, Undo asks first when it cannot check a whole copy, signing out of a server forgets its passwords on every port, and the Recycle Bin and search results no longer show stale items."
 msgstr ""
 
@@ -14768,11 +14857,19 @@ msgid "NAS"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer contributors"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer now looks and works much more like Windows 11's File Explorer: its command bar, status bar, menus with side flyouts, title bar, address bar, navigation pane and row density follow Windows 11, with new Tiles and Content views, groups that collapse under their headings, and This PC shown as drive tiles. Right-click menus have labeled Cut, Copy, Rename, Share and Delete buttons on the side nearest the pointer, address bar suggestions show the current one as Windows 11 does, Show more options has Send to, a right-button drag asks whether to copy or move, a drive can be pasted into a folder as a shortcut, and the progress window asks about replaced and failed items, offering Continue as administrator when a copy, move or delete is denied. Properties, the Details pane, the Open and Save dialogs, Folder Options, Open with, Map network drive and the Recycle Bin are laid out as in Windows 11, and Recent files opens from the navigation pane. Previews also come from the desktop's own thumbnailers, run in a sandbox with resource limits, and a picture on the clipboard can be pasted as a new file. The file list no longer stays blank after opening a folder on a slow share."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "OpenXplorer starts reading a folder when you pause over it, so the first items can appear sooner when you open it. Folder copies reuse file sizes and types from directory listings to reduce repeated lookups. The Details and Preview panes can now show pictures directly from SMB shares when network thumbnails are enabled."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
@@ -14861,6 +14958,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml

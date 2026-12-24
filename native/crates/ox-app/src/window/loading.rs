@@ -58,6 +58,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
+use super::file_ops::DriveMayHaveChanged;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
 use super::session::TabId;
 use super::BrowserWindow;
@@ -172,6 +173,13 @@ impl BrowserWindow {
         let Some(start) = self.begin_load(id, mode) else {
             return;
         };
+        let early = if mode == LoadMode::Navigate {
+            self.take_opened_folder(id, &start.uri)
+                .or_else(|| is_active.then(|| self.take_preload(id, &start.uri)).flatten())
+        } else {
+            None
+        };
+        let (watch, preload) = early.unzip();
         if start.uri != GALLERY_URI {
             // Leaving Gallery stops watching its photo folders.
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
@@ -202,10 +210,10 @@ impl BrowserWindow {
                 tab.watch = None;
             }
         } else {
-            self.keep_watching(id, &start.uri);
+            self.keep_watching(id, &start.uri, watch);
         }
         self.redraw_pane(id);
-        let listing = self.start_listing(id, &start, mode, MountRetry::Allowed);
+        let listing = self.start_listing(id, &start, mode, MountRetry::Allowed, preload);
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.listing = Some(listing);
         }
@@ -298,7 +306,7 @@ impl BrowserWindow {
     /// Watches `uri` for tab `id`, keeping the existing watch when the tab
     /// already watches it. Watching starts before the listing, so changes
     /// made during a first listing are seen too.
-    fn keep_watching(&self, id: TabId, uri: &str) {
+    fn keep_watching(&self, id: TabId, uri: &str, early: Option<watch::Watch>) {
         // Recent locations and Network are no folders to watch; F5 lists
         // them again. Network drops the watch of the folder the tab left,
         // whose changes would otherwise list Network again.
@@ -324,14 +332,16 @@ impl BrowserWindow {
         if watched.as_deref() == Some(uri) {
             return;
         }
-        let watch = watch::watch_folder(
-            uri,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move || window.folder_changed(id)
-            ),
-        );
+        let watch = early.unwrap_or_else(|| {
+            watch::watch_folder(
+                uri,
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move || window.folder_changed(id)
+                ),
+            )
+        });
         self.follow_watch_health(&watch);
         watch.when_gone(glib::clone!(
             #[weak(rename_to = window)]
@@ -530,6 +540,7 @@ impl BrowserWindow {
         start: &LoadStart,
         mode: LoadMode,
         mount_retry: MountRetry,
+        preload: Option<ox_core::entry::FolderPreload>,
     ) -> loader::Listing {
         let run = Rc::new(LoadRun {
             tab: id,
@@ -601,8 +612,9 @@ impl BrowserWindow {
                 ),
             );
         }
-        loader::list_folder(
+        loader::list_folder_with_preload(
             &start.uri,
+            preload,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -630,8 +642,25 @@ impl BrowserWindow {
                 self.expect_hidden_items(&store);
             }
             store.splice(store.n_items(), 0, &items);
+            if self.scrolls_once_listed(run.tab) {
+                for pane in self.folder_panes() {
+                    if pane.model().shows_store(&store) {
+                        pane.show_all_rows();
+                    }
+                }
+            }
         }
         self.redraw_pane(run.tab);
+    }
+
+    /// Whether tab `id` goes to an item or a scroll position once it is
+    /// listed, for which the rows on the way are laid out before.
+    fn scrolls_once_listed(&self, id: TabId) -> bool {
+        self.imp().session.borrow().tab(id).is_some_and(|tab| {
+            tab.reveals_selection
+                || tab.renames_selection
+                || tab.scroll_after_listing.is_some_and(|scroll| scroll > 0.0)
+        })
     }
 
     fn finish_load(&self, run: &LoadRun, result: Result<(), EntryError>) {
@@ -703,7 +732,12 @@ impl BrowserWindow {
             self.restore_selection(id);
             // The drive may have become read-only, or writable, since its
             // folder was last asked about, at the same address.
-            self.recheck_read_only_drive();
+            let may_have_changed = if run.mode == LoadMode::Reload || run.mount_retry == MountRetry::Used {
+                DriveMayHaveChanged::Yes
+            } else {
+                DriveMayHaveChanged::No
+            };
+            self.recheck_read_only_drive(may_have_changed);
             self.update_content();
             self.update_details_pane();
             self.focus_new_file_list();
