@@ -224,7 +224,7 @@ impl BrowserWindow {
         let from_gallery = super::gallery::shows_gallery_style(self.folder_pane());
         let own_style = from_gallery || keeps_own_style(uri) || self.folder_pane().is_styled_for_own_place();
         self.folder_pane().set_gallery(false);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let style = preferences.view_in(uri, downloads.as_deref());
         self.folder_pane().set_styled_for(store, uri);
@@ -262,7 +262,7 @@ impl BrowserWindow {
         if uri == ox_core::location::GALLERY_URI {
             return;
         }
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let saved = preferences.view_in(uri, downloads.as_deref());
         // As follow_folder_style decides for the pane a tab switch reused:
@@ -310,7 +310,7 @@ impl BrowserWindow {
         let from_gallery = super::gallery::shows_gallery_style(pane);
         let own_style = from_gallery || keeps_own_style(uri) || pane.is_styled_for_own_place();
         pane.set_gallery(false);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let style = preferences.view_in(uri, downloads.as_deref());
         pane.set_styled_for(store, uri);
@@ -355,7 +355,7 @@ impl BrowserWindow {
             return;
         }
         let mut style = Self::style_of_pane(pane);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let shown_uri = self
             .shown_panes()
             .into_iter()
@@ -395,7 +395,7 @@ impl BrowserWindow {
             update.view_options = Some(options);
             update.column_widths = Some(pane.details().widths_to_save());
             self.context()
-                .update_preferences(update, self.preference_failure_reply());
+                .remember_shared_view(update, self.preference_failure_reply());
         }
     }
 
@@ -406,7 +406,7 @@ impl BrowserWindow {
     pub(super) fn this_pc_layout(&self, pane: &FolderPane) -> ThisPcLayout {
         let pc = ox_core::location::PC_URI;
         if !pane.is_styled_for_place(pc) {
-            let style = self.context().settings_data().preferences.view_in(pc, None);
+            let style = self.context().view_preferences().view_in(pc, None);
             self.apply_style_to(pane, &style);
             pane.set_styled_for(&gio::ListStore::new::<glib::Object>(), pc);
             if pane == self.folder_pane() {
@@ -452,7 +452,7 @@ impl BrowserWindow {
     /// navigation pane's folder tree and icon size, which Pure Windows
     /// mode sets too.
     pub(super) fn follow_item_preferences(&self) {
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         self.follow_folder_tree_preference(preferences.folder_tree);
         self.follow_sidebar_icon_size(preferences.sidebar_icon_size);
         self.show_item_check_boxes(preferences.selection_marker);
@@ -467,9 +467,7 @@ impl BrowserWindow {
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
-            pane.details().set_date_style(date_style(&preferences));
-            self.update_expandability_for(pane);
-            pane.owners().follow_file_icons();
+            self.follow_item_look_in(pane, &preferences);
         }
         let icons = crate::icons::file_icons::generation();
         if self.imp().file_icons_shown.replace(icons) != icons {
@@ -496,16 +494,30 @@ impl BrowserWindow {
         // its choice. Both panes, as a split tab in the background comes
         // back with its other pane as it left it.
         for pane in self.folder_panes() {
-            pane.model()
-                .set_folder_shortcuts_with_folders(preferences.sort_folder_shortcuts_with_folders);
-            if !pane.shows_gallery() {
-                pane.model()
-                    .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
-            }
+            self.follow_folders_first_in(pane, &preferences);
         }
         let first = self.folder_pane().model().folders_first();
         self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
         self.apply_view_options();
+    }
+
+    /// Shows dates, expandable folders and icons in `pane` as
+    /// `preferences` ask.
+    pub(super) fn follow_item_look_in(&self, pane: &FolderPane, preferences: &Preferences) {
+        pane.details().set_date_style(date_style(preferences));
+        self.update_expandability_for(pane);
+        pane.owners().follow_file_icons();
+    }
+
+    /// Lists folders and folder shortcuts first in `pane`, or among its
+    /// files, as `preferences` and its style ask.
+    pub(super) fn follow_folders_first_in(&self, pane: &FolderPane, preferences: &Preferences) {
+        pane.model()
+            .set_folder_shortcuts_with_folders(preferences.sort_folder_shortcuts_with_folders);
+        if !pane.shows_gallery() {
+            pane.model()
+                .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
+        }
     }
 }
 
