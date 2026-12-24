@@ -68,7 +68,7 @@ fn escape_segment(name: &str) -> String {
 
 /// The URI of the folder that holds `uri`, or `None` at the device root.
 fn parent_uri(uri: &str) -> Option<&str> {
-    let after_scheme = uri.strip_prefix("mtp://")?;
+    let (_, after_scheme) = uri.split_once("://")?;
     let (_, path) = after_scheme.split_once('/')?;
     if path.is_empty() {
         return None;
@@ -152,11 +152,13 @@ mod imp {
         }
 
         fn has_uri_scheme(&self, scheme: &str) -> bool {
-            scheme.eq_ignore_ascii_case("mtp")
+            let (own, _) = self.location().split_once("://").expect("a URI");
+            scheme.eq_ignore_ascii_case(own)
         }
 
         fn uri_scheme(&self) -> Option<String> {
-            Some("mtp".to_owned())
+            let (own, _) = self.location().split_once("://")?;
+            Some(own.to_owned())
         }
 
         fn basename(&self) -> Option<PathBuf> {
@@ -218,6 +220,13 @@ mod imp {
             let device = self.device();
             if device.file_type(self.location()) != Some(gio::FileType::Directory) {
                 return Err(device_error(gio::IOErrorEnum::NotDirectory, "Not a directory"));
+            }
+            let mut unlistable = device.unlistable.lock().expect("unlistable");
+            if unlistable.take_if(|folder| folder == self.location()).is_some() {
+                return Err(device_error(
+                    gio::IOErrorEnum::Failed,
+                    "The folder cannot be listed",
+                ));
             }
             let children = device.children_of(self.location());
             device

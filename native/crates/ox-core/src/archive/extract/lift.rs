@@ -112,10 +112,11 @@ pub fn lift_single_folder(extracted: ExtractedFolder) -> ExtractedFolder {
         usize::MAX
     };
     for name in free_names(&inner_name).take(tries) {
-        // An item the rename would replace instead of finding it.
-        match stored_names.alike(&folder, name.as_ref(), &Cancellation::new()) {
-            Ok(None) => {}
-            Ok(Some(_)) => continue,
+        // The rename would replace an item it does not find, and `GVfs`' FTP
+        // moves the folder into one of that name.
+        match stored_names.is_taken(&folder, name.as_ref(), &Cancellation::new()) {
+            Ok(false) => {}
+            Ok(true) => continue,
             Err(_) => break,
         }
         let target = destination.child(&name);

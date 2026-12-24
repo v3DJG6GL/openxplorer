@@ -21,9 +21,10 @@ use ox_core::archive::{
 use ox_core::location::ItemKind;
 use ox_core::ops::{
     create_folder_path, create_from_template, create_item, create_numbered_document, create_numbered_folder,
-    rename_bulk, rename_item, reverse, run_resolved_transfer, run_transfer, scan_name_conflicts,
-    BuiltinTemplate, BulkRename, ConflictScan, NameConflict, NewDocument, NewFromTemplate, OperationContext,
-    OpsError, PlannedKind, Resolution, TemplateId, TransferRequest, UndoRecord,
+    removed_by_undo, rename_bulk, rename_item, reverse, reverse_deleting, run_resolved_transfer,
+    run_transfer, scan_name_conflicts, BuiltinTemplate, BulkRename, ConflictScan, NameConflict, NewDocument,
+    NewFromTemplate, OperationContext, OpsError, PlannedKind, Resolution, TemplateId, TransferRequest,
+    UndoRecord,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, Node, TransferMode};
 
@@ -64,6 +65,23 @@ fn expected(files: &[(&str, &str)]) -> Vec<(String, String)> {
 /// Each of `paths` still where it was added.
 fn unchanged(paths: &[&str]) -> Vec<(String, String)> {
     expected(&paths.iter().map(|path| (*path, *path)).collect::<Vec<_>>())
+}
+
+/// The extractor the app uses.
+fn extractor() -> ZipExtractor {
+    let factory = Arc::new(|uri: &str| Ok(Box::new(ox_core::gio_node::GioNode::new(uri)) as Box<dyn Node>));
+    ZipExtractor::new(Arc::new(GioArchiveOpener), factory, Arc::new(GioExtractionOutput))
+}
+
+/// `Unpacked` on `phone` as an extraction reports it.
+fn unpacked(phone: &FakeDevice) -> ExtractedFolder {
+    ExtractedFolder {
+        uri: phone.uri("Unpacked"),
+        name: "Unpacked".into(),
+        archive_uri: phone.uri("Unpacked.zip"),
+        destination_uri: phone.uri(""),
+        summary: ExtractionSummary::default(),
+    }
 }
 
 /// The refusal that names `name`.
@@ -346,25 +364,17 @@ fn archives_never_take_the_place_of_an_item_spelled_differently() {
     ZipCompressor::new()
         .compress(&request, &Cancellation::new())
         .expect("an archive");
-    let factory = Arc::new(|uri: &str| Ok(Box::new(ox_core::gio_node::GioNode::new(uri)) as Box<dyn Node>));
     let request = ExtractionRequest {
         archive_uri: local("a.zip"),
         destination_uri: phone.uri(""),
         folder_name: "photos".into(),
     };
-    let extracted = ZipExtractor::new(Arc::new(GioArchiveOpener), factory, Arc::new(GioExtractionOutput))
-        .extract(&request, &Cancellation::new());
+    let extracted = extractor().extract(&request, &Cancellation::new());
     assert_eq!(extracted, Err(ArchiveError::DestinationExists));
     assert_eq!(phone.calls(), []);
 
     // A lone folder is not lifted out of its archive's folder either.
-    let extracted = ExtractedFolder {
-        uri: phone.uri("Unpacked"),
-        name: "Unpacked".into(),
-        archive_uri: local("a.zip"),
-        destination_uri: phone.uri(""),
-        summary: ExtractionSummary::default(),
-    };
+    let extracted = unpacked(&phone);
     assert_eq!(lift_single_folder(extracted.clone()), extracted);
     let tried = |call: &DeviceCall| matches!(call, DeviceCall::Move { to, .. } if to.ends_with("/photos"));
     assert!(!phone.calls().iter().any(tried), "{:?}", phone.calls());
@@ -372,4 +382,68 @@ fn archives_never_take_the_place_of_an_item_spelled_differently() {
         phone.files(),
         unchanged(&["Backup.zip", "Photos/kept.jpg", "Unpacked/photos/new.jpg"])
     );
+}
+
+/// Extract here on an FTP server, where `photos` is taken: the extracted
+/// folder gets a number, so its Undo leaves the folder that was there.
+///
+/// parity: ARC-025, OPS-030
+#[test]
+fn undoing_an_extraction_leaves_the_folder_that_had_its_name() {
+    let temp = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir_all(temp.path().join("photos/summer")).expect("a folder");
+    let local = |name: &str| ops_support::file_uri(&temp.path().join(name));
+    let request = CompressionRequest {
+        uris: vec![local("photos")],
+        destination_uri: local(""),
+        archive_name: "holiday.zip".into(),
+    };
+    ZipCompressor::new()
+        .compress(&request, &Cancellation::new())
+        .expect("an archive");
+    let server = FakeDevice::ftp();
+    server.add_file("photos/old.jpg");
+    let request = ExtractionRequest {
+        archive_uri: local("holiday.zip"),
+        destination_uri: server.uri(""),
+        folder_name: "holiday".into(),
+    };
+
+    let extracted = extractor()
+        .extract(&request, &Cancellation::new())
+        .expect("a folder");
+    let lifted = lift_single_folder(extracted);
+
+    assert_eq!(lifted.uri, server.uri("photos%20(2)"));
+    let now = ["photos", "photos%20(2)", "photos%20(2)/summer", "photos/old.jpg"];
+    assert_eq!(server.items(), now);
+
+    let record = UndoRecord::Copy {
+        copies: vec![lifted.uri],
+    };
+    let deleted = removed_by_undo(&record);
+    let undone = block_on(reverse_deleting(
+        &record,
+        &deleted,
+        &OperationContext::default(),
+        |_| {},
+    ));
+
+    let undone = undone.expect("an undo");
+    assert!(undone.result.errors.is_empty(), "{:?}", undone.result);
+    assert_eq!(server.items(), ["photos", "photos/old.jpg"]);
+}
+
+/// Nothing says which names are free where the folder cannot be listed, so
+/// the lone folder stays in the one named after the archive.
+///
+/// parity: ARC-025
+#[test]
+fn a_folder_that_cannot_be_listed_gets_no_lifted_folder() {
+    let phone = phone(&["Photos/kept.jpg", "Unpacked/photos/new.jpg"]);
+    phone.refuse_next_listing("");
+    let extracted = unpacked(&phone);
+    assert_eq!(lift_single_folder(extracted.clone()), extracted);
+    let tried = |call: &DeviceCall| matches!(call, DeviceCall::Move { to, .. } if to.ends_with("/photos"));
+    assert!(!phone.calls().iter().any(tried), "{:?}", phone.calls());
 }

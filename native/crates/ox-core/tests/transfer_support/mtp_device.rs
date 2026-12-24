@@ -7,6 +7,7 @@
 //! `gio::File` answered by that device (see `file.rs`); every other `mtp://`
 //! URI still reaches the real `GVfs` backend. The production `GioNode`
 //! therefore runs unchanged, and each test sees which device calls it made.
+//! [`FakeDevice::ftp`] is an FTP server behind `ftp://` URIs instead.
 
 mod file;
 
@@ -77,34 +78,44 @@ pub struct FakeDevice {
     origins: Mutex<BTreeMap<String, String>>,
     /// The folders listed, in order.
     listed: Mutex<Vec<String>>,
+    /// The folder whose next listing fails.
+    unlistable: Mutex<Option<String>>,
 }
 
 impl FakeDevice {
     /// A new device holding only the folder `Internal shared storage/Download`.
     pub fn new() -> Arc<Self> {
-        Self::with_case(false)
+        Self::with("mtp", false)
     }
 
     /// [`Self::new`], where an item silently replaces a file whose name
     /// differs from its own only in case.
     #[allow(dead_code, reason = "used by the `ops_*` tests only")]
     pub fn android() -> Arc<Self> {
-        Self::with_case(true)
+        Self::with("mtp", true)
     }
 
-    fn with_case(ignores_case: bool) -> Arc<Self> {
+    /// An FTP server that keeps names apart by case. `GVfs` moves an item
+    /// into a folder that has the name it is to get, and reports success.
+    #[allow(dead_code, reason = "used by the `ops_*` tests only")]
+    pub fn ftp() -> Arc<Self> {
+        Self::with("ftp", false)
+    }
+
+    fn with(scheme: &str, ignores_case: bool) -> Arc<Self> {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
-        register_scheme_handler();
+        register_scheme_handlers();
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let authority = format!("fake-device-{id}");
         let device = Arc::new(Self {
-            root: format!("mtp://{authority}/"),
+            root: format!("{scheme}://{authority}/"),
             items: Mutex::default(),
             calls: Mutex::default(),
             rename_answer: Mutex::default(),
             ignores_case,
             origins: Mutex::default(),
             listed: Mutex::default(),
+            unlistable: Mutex::default(),
         });
         device.add_folder("");
         let mut registry = devices().lock().expect("device registry");
@@ -140,6 +151,12 @@ impl FakeDevice {
     /// Sets how the device answers every later rename.
     pub fn answer_renames(&self, answer: RenameAnswer) {
         *self.rename_answer.lock().expect("rename answer") = answer;
+    }
+
+    /// Refuses the next listing of `relative` below the Download folder.
+    #[allow(dead_code, reason = "used by the `ops_*` tests only")]
+    pub fn refuse_next_listing(&self, relative: &str) {
+        *self.unlistable.lock().expect("unlistable") = Some(self.uri(relative));
     }
 
     /// The calls that changed the device, in order.
@@ -288,13 +305,17 @@ impl FakeDevice {
         Ok(())
     }
 
-    /// MTP `MoveObject`: never overwrites.
+    /// MTP `MoveObject`, or [`Self::ftp`]'s rename: never overwrites.
     fn move_item(&self, from: &str, to: &str, flags: gio::FileCopyFlags) -> Result<(), glib::Error> {
         self.record(DeviceCall::Move {
             from: from.to_owned(),
             to: to.to_owned(),
             flags,
         });
+        let is_into_folder =
+            self.root.starts_with("ftp") && self.file_type(to) == Some(gio::FileType::Directory);
+        let inside = from.rsplit_once('/').map(|(_, name)| format!("{to}/{name}"));
+        let to = inside.as_deref().filter(|_| is_into_folder).unwrap_or(to);
         if self.file_type(to).is_some() {
             return Err(device_error(gio::IOErrorEnum::Exists, "Target file exists"));
         }
@@ -356,23 +377,25 @@ fn devices() -> &'static Mutex<HashMap<String, Arc<FakeDevice>>> {
     DEVICES.get_or_init(Mutex::default)
 }
 
-/// Routes the `mtp://` URIs of fake devices to [`DeviceFile`], once per
-/// test process.
-fn register_scheme_handler() {
+/// Routes the `mtp://` and `ftp://` URIs of fake devices to [`DeviceFile`],
+/// once per test process.
+fn register_scheme_handlers() {
     static REGISTERED: OnceLock<()> = OnceLock::new();
     REGISTERED.get_or_init(|| {
-        let registered = gio::Vfs::default().register_uri_scheme(
-            "mtp",
-            Some(Box::new(|_vfs, uri| device_file_for(uri))),
-            Some(Box::new(|_vfs, parse_name| device_file_for(parse_name))),
-        );
-        assert!(registered, "the mtp scheme handler could not be registered");
+        for scheme in ["mtp", "ftp"] {
+            let registered = gio::Vfs::default().register_uri_scheme(
+                scheme,
+                Some(Box::new(|_vfs, uri| device_file_for(uri))),
+                Some(Box::new(|_vfs, parse_name| device_file_for(parse_name))),
+            );
+            assert!(registered, "the {scheme} scheme handler could not be registered");
+        }
     });
 }
 
 /// The fake file for `uri`, or `None` to let the real backend handle it.
 fn device_file_for(uri: &str) -> Option<gio::File> {
-    let authority = uri.strip_prefix("mtp://")?.split('/').next()?;
+    let authority = uri.split_once("://")?.1.split('/').next()?;
     let registry = devices().lock().expect("device registry");
     let device = registry.get(authority)?;
     Some(DeviceFile::new(uri.trim_end_matches('/'), Arc::clone(device)).upcast())
