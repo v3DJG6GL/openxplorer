@@ -869,7 +869,9 @@ impl<'a> Copier<'a> {
     }
 
     /// What is in the folder `target` under the name of an entry that
-    /// failed with `error`, as `made` tells.
+    /// failed with `error`, as `made` tells. Where the destination gives no
+    /// answer about the name, its listing tells: nothing is there when it
+    /// holds no more than this copy stored.
     ///
     /// XFER-002: only what the entry itself created is ever its to remove.
     /// The destination may take its name for another entry's (a share takes
@@ -897,6 +899,7 @@ impl<'a> Copier<'a> {
             return Ok(Found::Part(found));
         }
         let is_refused = made.is_refused(error);
+        let mut is_unanswered = false;
         if is_refused {
             // Another entry's, as it seems: no need to list the folder.
             if self.numbers && self.names.has_stored(name) {
@@ -908,7 +911,7 @@ impl<'a> Copier<'a> {
             self.cancel.check()?;
             match info {
                 Err(query) if already_removed(found.as_ref(), &query) => return Ok(Found::Nothing),
-                Err(_) => return Ok(Found::Unknown),
+                Err(_) => is_unanswered = true,
                 Ok(_) => {}
             }
         }
@@ -919,6 +922,12 @@ impl<'a> Copier<'a> {
             Err(_) if is_refused => return Err(name_taken(found.as_ref())),
             Err(_) => return Ok(Found::Unknown),
         };
+        if is_unanswered {
+            // A share gives an error, not "not found", for a name it cannot
+            // store, such as `a?`. An outage hides the folder too.
+            let is_absent = self.names.are_all(listed.len());
+            return Ok(if is_absent { Found::Nothing } else { Found::Unknown });
+        }
         if !is_refused && listed.iter().any(|item| item.name() == *name) {
             return Err(error.clone());
         }

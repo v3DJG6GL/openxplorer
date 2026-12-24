@@ -429,7 +429,7 @@ impl BrowserWindow {
 
     /// Names the entries that got a number in an ended copy or move, if any
     /// (XFER-002), also after Cancel.
-    pub(in crate::window) fn tell_numbered(&self, numbered: &[NumberedEntry]) {
+    pub(crate) fn tell_numbered(&self, numbered: &[NumberedEntry]) {
         if let Some(text) = numbered_text(numbered) {
             self.imp().numbered_lists.borrow_mut().push_back(text);
             self.show_numbered();

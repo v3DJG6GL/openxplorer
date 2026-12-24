@@ -84,7 +84,8 @@ pub(super) enum ClosingState {
     Open,
     /// The question is open.
     Asking,
-    /// The user chose to cancel and close; it closes once idle.
+    /// The user chose to close, and to cancel what was written; it closes
+    /// once idle.
     ClosingWhenIdle,
 }
 
@@ -135,7 +136,9 @@ impl BrowserWindow {
     }
 
     /// Whether a close may go ahead now; otherwise asks whether to cancel
-    /// the running write and close afterwards, and the close waits.
+    /// the running write and close afterwards, and the close waits. It also
+    /// waits for a list of numbered entries nobody has seen yet
+    /// ([`Self::show_next_list`]).
     ///
     /// The last window does not close while a drive is formatted: the
     /// application ends with it, and a format cannot be cancelled.
@@ -157,7 +160,13 @@ impl BrowserWindow {
             return false;
         }
         if !self.is_writing_files() {
-            return true;
+            if !self.show_next_list() {
+                return true;
+            }
+            if self.imp().closing.get() == ClosingState::Open {
+                self.close_when_idle();
+            }
+            return false;
         }
         if self.imp().closing.get() == ClosingState::Open {
             self.imp().closing.set(ClosingState::Asking);
@@ -168,6 +177,22 @@ impl BrowserWindow {
             ));
         }
         false
+    }
+
+    /// Before the window closes: puts the next list of numbered entries
+    /// (XFER-002) in front of whatever is open, and returns whether there
+    /// was one. A list already in front counts as read, so a window that is
+    /// asked to close again and again does close.
+    pub(crate) fn show_next_list(&self) -> bool {
+        if self.imp().numbered_lists.borrow().is_empty() {
+            return false;
+        }
+        if let Some(dialog) = self.dialog_layer().shown() {
+            dialog.close();
+        }
+        self.close_quick_preview();
+        self.show_numbered();
+        !self.imp().numbered_lists.borrow().is_empty()
     }
 
     /// Whether no other browsing window of the application is open, so
@@ -269,6 +294,12 @@ impl BrowserWindow {
             self.imp().closing_tabs_confirmed.set(false);
             return;
         }
+        self.close_when_idle();
+        self.close_once_idle();
+    }
+
+    /// Closes the window as soon as [`Self::close_once_idle`] may.
+    fn close_when_idle(&self) {
         self.imp().closing.set(ClosingState::ClosingWhenIdle);
         glib::timeout_add_local(
             CLOSE_POLL,
@@ -280,7 +311,6 @@ impl BrowserWindow {
                 move || window.close_once_idle()
             ),
         );
-        self.close_once_idle();
     }
 
     /// One look of a window that should close: cancels whatever write
