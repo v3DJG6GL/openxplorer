@@ -12,8 +12,9 @@
 //!   ([`Parts`]). It would also unpack other formats and other parts.
 //! - Its output counts as the whole stream only when it got every byte up
 //!   to the end of the archive and says that it succeeded.
-//! - What it unpacked is given on no earlier than the app's decoder does:
-//!   an archive damaged after its last member is refused by both.
+//! - What it unpacked is given on no earlier than the app's decoder does,
+//!   so both ways end alike. Damage after the last member goes unnoticed
+//!   by both: the TAR reader does not read to the end of the stream.
 //! - However else it ends, as when it cannot start or finds the data
 //!   damaged, the app's decoder unpacks the stream from its start and goes
 //!   on where the program stopped, with its own verdict ([`Unpacked`]).
