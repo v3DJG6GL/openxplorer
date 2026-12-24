@@ -319,7 +319,9 @@ impl DetailsView {
             return status_column_width();
         }
         let view = self.column_view();
-        let Some(model) = view.model() else { return 0.0 };
+        let Some(model) = self.row_model().items() else {
+            return 0.0;
+        };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
         let widths = (0..shown)
             .filter_map(|position| model.item(position).and_downcast::<FileItem>())
@@ -374,7 +376,7 @@ mod tests {
         }
         model.set_store(Some(&store));
         let view = DetailsView::new(&model, &CellOwners::new());
-        view.column_view().set_model(Some(model.selection()));
+        view.set_model(Some(model.selection()));
         (view, model)
     }
 
