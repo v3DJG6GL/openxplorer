@@ -30,6 +30,7 @@
 //! | `request` | Validating a run's request: its operation, items and destination folder |
 //! | `batch` | What a run does with each item, and the settings its items share |
 //! | `conflicts` | Skip, Keep both and Replace: the destination name |
+//! | `share_listing` | One listing in place of a question per item on an SMB share |
 //! | `staged_copy` | Staging, publishing and device checks for one copy |
 //! | `copy` | The recursive copy into staging (`_copy`) |
 //! | `options` | [`CopyOptions`]: verifying copies and the copy speed limit |
@@ -92,6 +93,7 @@ mod options;
 mod parallel;
 mod relisting;
 mod request;
+mod share_listing;
 mod source_removal;
 mod staged_copy;
 mod staged_name;
@@ -108,7 +110,9 @@ pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub use guard::MAX_DEPTH;
-pub(crate) use guard::{check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable};
+pub(crate) use guard::{
+    check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
+};
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,
@@ -122,9 +126,10 @@ pub(crate) use modes::{
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
-pub use node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;
+pub(crate) use share_listing::{FreeNames, ListedFiles};
 pub(crate) use staged_name::StagedName;
 pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};
 pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
