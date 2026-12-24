@@ -429,6 +429,17 @@ pub struct Preferences {
     /// (ARC-026). Stored only when the window is chosen.
     #[serde(skip_serializing_if = "ZipOpening::is_folder")]
     pub zip_opening: ZipOpening,
+    /// Compress to › ZIP file and 7z file ask for an optional password,
+    /// and the Create archive dialog offers one for ZIP and 7z: the ZIP
+    /// is encrypted with `WinZip` AES-256, the 7z with 7-Zip's AES-256.
+    /// Windows 11 File Explorer has no such option. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ask_archive_password: bool,
+    /// Compress to opens the Create archive dialog at once, which offers
+    /// ZIP, 7z and TAR, instead of Windows 11's submenu of ZIP File, 7z
+    /// File, TAR File and Additional options. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compress_to_opens_dialog: bool,
     /// The details pane's own options; saved only once changed, so the
     /// settings of a new installation stay as the Python app writes them.
     #[serde(skip_serializing_if = "DetailsPaneOptions::is_default")]
@@ -840,6 +851,11 @@ pub struct Preferences {
     /// previous folder windows at logon"); off, as in Explorer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restore_session: bool,
+    /// The app stays loaded for a while after its last window closes, so
+    /// the next one opens at once, as Windows Explorer always runs. Off, it
+    /// ends with its last window. Stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub stay_ready: bool,
     /// The first window of a start asks to make the app the default file
     /// explorer while it is not, as the owner chose. Off, it never asks,
     /// as Windows 11 File Explorer never does. "Don't ask again" turns it
@@ -1166,6 +1182,8 @@ impl Default for Preferences {
             external_folders_in_new_window: false,
             browse_archives: true,
             zip_opening: ZipOpening::Folder,
+            ask_archive_password: false,
+            compress_to_opens_dialog: false,
             details_pane_options: DetailsPaneOptions::default(),
             view_options: ViewOptions::default(),
             full_path_in_title: false,
@@ -1240,6 +1258,7 @@ impl Default for Preferences {
             explorer_icons: None,
             file_icons: FileIcons::new(),
             restore_session: false,
+            stay_ready: true,
             ask_to_make_default: true,
             startup_folder: None,
             begin_in_split_view: false,
@@ -1505,6 +1524,7 @@ impl Preferences {
         if update.star_prompt_dismissed == Some(true) {
             self.star_prompt_dismissed = true;
         }
+        replace_if_some(&mut self.stay_ready, update.stay_ready);
         replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
         replace_if_some(
             &mut self.default_prompt_snooze_until,
@@ -1636,6 +1656,11 @@ impl Preferences {
         }
         replace_if_some(&mut self.browse_archives, update.browse_archives);
         replace_if_some(&mut self.zip_opening, update.zip_opening);
+        replace_if_some(&mut self.ask_archive_password, update.ask_archive_password);
+        replace_if_some(
+            &mut self.compress_to_opens_dialog,
+            update.compress_to_opens_dialog,
+        );
         replace_if_some(&mut self.strip_position, update.strip_position);
         replace_if_some(&mut self.column_header_style, update.column_header_style);
         replace_if_some(&mut self.icon_spacing, update.icon_spacing);
@@ -1753,6 +1778,21 @@ impl Preferences {
         }
     }
 
+    /// Keeps `properties` as the display style of `uri` with `scope`, as
+    /// [`Settings::remember_view`](super::Settings::remember_view) saves it.
+    pub fn remember_view(&mut self, uri: &str, properties: ViewProperties, scope: ViewScope) {
+        if scope == ViewScope::AllFolders {
+            self.downloads_group_by = Some(properties.grouping());
+        }
+        super::view_properties::remember(
+            &mut self.folder_views,
+            &mut self.view_defaults,
+            uri,
+            properties,
+            scope,
+        );
+    }
+
     /// The display style `uri` is shown in, where `downloads` is the
     /// Downloads folder: as [`Self::view_for`], except that Downloads is
     /// grouped by date modified, as in Windows Explorer, until the user
@@ -1815,23 +1855,6 @@ impl Preferences {
             own.column_widths = style.column_widths.take();
         }
         own
-    }
-
-    /// Keeps a folder or shared display style, without saving it. A style
-    /// for every folder (Windows' Apply to Folders) also becomes Downloads'
-    /// Group by, which is otherwise kept apart from the shared style
-    /// (VIEW-022).
-    pub fn remember_view(&mut self, uri: &str, properties: ViewProperties, scope: ViewScope) {
-        if scope == ViewScope::AllFolders {
-            self.downloads_group_by = Some(properties.grouping());
-        }
-        super::view_properties::remember(
-            &mut self.folder_views,
-            &mut self.view_defaults,
-            uri,
-            properties,
-            scope,
-        );
     }
 
     /// The display style `uri` is shown in: its own when each folder
@@ -1944,6 +1967,10 @@ pub struct PreferencesUpdate {
     pub browse_archives: Option<bool>,
     /// Open ZIPs in the tab or in their own window.
     pub zip_opening: Option<ZipOpening>,
+    /// Ask for a password when compressing to ZIP or 7z.
+    pub ask_archive_password: Option<bool>,
+    /// Open the Create archive dialog from Compress to, or its submenu.
+    pub compress_to_opens_dialog: Option<bool>,
     /// Replaces the details pane's options.
     pub details_pane_options: Option<DetailsPaneOptions>,
     /// Replaces the folder views' options.
@@ -2199,6 +2226,8 @@ pub struct PreferencesUpdate {
     pub star_prompt_launches: Option<u32>,
     /// The GitHub star prompt was dismissed; `false` is ignored.
     pub star_prompt_dismissed: Option<bool>,
+    /// See [`Preferences::stay_ready`].
+    pub stay_ready: Option<bool>,
     /// See [`Preferences::ask_to_make_default`].
     pub ask_to_make_default: Option<bool>,
     /// See [`Preferences::default_prompt_snooze_until`].
@@ -2239,7 +2268,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
-        let mut update = Self {
+        Ok(Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
             show_details_pane: flag("details"),
@@ -2281,6 +2310,8 @@ impl PreferencesUpdate {
             external_folders_in_new_window: flag("externalFoldersInNewWindow"),
             browse_archives: flag("browseArchives"),
             zip_opening: text("zipOpening").and_then(ZipOpening::from_key),
+            ask_archive_password: flag("askArchivePassword"),
+            compress_to_opens_dialog: flag("compressToOpensDialog"),
             details_pane_options: values
                 .get("detailsPaneOptions")
                 .and_then(DetailsPaneOptions::from_json),
@@ -2414,28 +2445,10 @@ impl PreferencesUpdate {
                 .and_then(Value::as_u64)
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
+            stay_ready: flag("stayReady"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
-        };
-        update.ask_nothing_in_earlier_windows_mode();
-        Ok(update)
-    }
-
-    /// Pure Windows mode turned on by a build without "Ask to make
-    /// `OpenXplorer` the default file explorer" remembers nothing of it:
-    /// read so, asking is off, its Windows value, and on is remembered for
-    /// when the mode is turned off, as if the mode had set it.
-    fn ask_nothing_in_earlier_windows_mode(&mut self) {
-        const KEY: &str = "askToMakeDefault";
-        if self.ask_to_make_default.is_some() {
-            return;
-        }
-        if let Some(windows_mode::WindowsModeChange::On(before)) = &mut self.windows_mode {
-            if !before.contains_key(KEY) {
-                before.insert(KEY.to_owned(), Value::Bool(true));
-                self.ask_to_make_default = Some(false);
-            }
-        }
+        })
     }
 }
 

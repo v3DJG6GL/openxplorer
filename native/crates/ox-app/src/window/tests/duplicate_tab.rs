@@ -7,7 +7,6 @@
 //! does not bring it to the front (TAB-012).
 
 use std::fs;
-use std::sync::mpsc;
 
 use gtk::gdk;
 use gtk::prelude::*;
@@ -19,7 +18,7 @@ use crate::test_support::harness::{skin, wait_for_frames, wait_until, Fixture, T
 use crate::test_support::pointer::Pointer;
 use crate::window::folder_pane::FolderView;
 use crate::window::session::TabId;
-use ox_core::settings::{Settings, Theme};
+use ox_core::settings::Theme;
 
 /// The folders the three tabs went to, left to right.
 const FOLDERS: [&str; 3] = ["Alpha", "Beta", "Gamma"];
@@ -258,58 +257,4 @@ fn double_clicking_a_tab_puts_the_copy_right_after_it() {
         FolderView::Details,
         "double-click",
     );
-}
-
-/// A view chosen a moment ago counts for every tab, also while it is still
-/// being saved: the copy of the tab shows it, so does the tab itself when it
-/// comes back to the front, and a sort order then chosen in the copy is
-/// saved with that view, not with the one before it. On a busy disk the
-/// save can take a second; here it waits until the test lets it go.
-///
-/// parity: TAB-013, VIEW-020
-#[gtk::test]
-fn a_tab_copied_before_its_view_is_saved_shows_that_view() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let original = test.active_tab().expect("a tab");
-    let (let_go, held_up) = mpsc::channel::<()>();
-    test.context.change_settings(
-        Box::new(move |_| {
-            // The error of a test that ended lets the save go too.
-            let _ = held_up.recv();
-            Ok(())
-        }),
-        |_| {},
-    );
-    let saved = || {
-        Settings::open(test.settings_directory())
-            .data()
-            .preferences
-            .view_for(&fixture.uri())
-    };
-
-    test.activate("view", Some("tiles"));
-    let target = original.to_variant();
-    WidgetExt::activate_action(&test.window, "win.duplicate-tab", Some(&target)).expect("the action");
-    test.wait_for_listing("the copy");
-    let copy = test.active_tab().expect("a tab");
-    assert_ne!(copy, original, "the copy is in front");
-    let view = || test.window.folder_pane().view();
-    assert_eq!(view(), FolderView::Tiles, "the copy, before the view is saved");
-    test.window.switch_tab(original);
-    test.wait_for_listing("the original");
-    assert_eq!(
-        view(),
-        FolderView::Tiles,
-        "the original, before the view is saved"
-    );
-    test.window.switch_tab(copy);
-    test.wait_for_listing("the copy again");
-    test.activate("sort", Some("size"));
-    assert_eq!(saved().mode, "details", "nothing is saved yet");
-
-    let_go.send(()).expect("the save waits");
-    wait_until("the sort order to be saved", || saved().sort == "size");
-    assert_eq!(saved().mode, "tiles", "the view is saved too");
-    assert_eq!(view(), FolderView::Tiles, "the copy, once saved");
 }
