@@ -170,11 +170,7 @@ impl FileCell {
         // A wait for the item shown before ends with it.
         imp.icon_wait.set(imp.icon_wait.get().wrapping_add(1));
         imp.binding.set(imp.binding.get().wrapping_add(1));
-        imp.custom_icon.set_visible(false);
-        imp.type_badge.hide();
-        imp.folder_picture.show_texture(None);
-        imp.folder_contents.show_art(None);
-        imp.image.set_opacity(1.0);
+        self.show_plain_icon();
         let entry = item.entry();
         let uri = entry.uri.clone();
         let started = self.start_preview(item, previews);
@@ -209,7 +205,7 @@ impl FileCell {
                     if let (Some(cell), Some(picture)) = (cell.upgrade(), icon_texture(picture).await) {
                         // A folder's own picture takes its contents' place.
                         cell.hide_folder_contents();
-                        cell.imp().folder_picture.show_texture(Some(&picture));
+                        cell.folder_picture().show_texture(Some(&picture));
                         cell.imp().picture_lookup.take();
                     }
                     return;
@@ -270,7 +266,7 @@ impl FileCell {
             if let Some(texture) = texture {
                 thumbnails::trace::event("shown", &uri);
                 cell.show_picture(&texture);
-            } else if !cell.imp().folder_contents.is_visible() {
+            } else if !cell.shows_contents() {
                 // No picture after all: the type icon it waited without.
                 cell.imp().image.set_opacity(1.0);
             }
@@ -390,17 +386,24 @@ impl FileCell {
     /// Shows `art` of the folder's contents in place of its plain icon.
     fn show_folder_contents(&self, art: &FolderArt) {
         let imp = self.imp();
-        imp.folder_contents.show_art(Some(art));
+        self.folder_contents().show_art(Some(art));
         imp.image.set_opacity(0.0);
     }
 
     /// Shows the folder's plain icon again.
     fn hide_folder_contents(&self) {
-        let imp = self.imp();
-        if imp.folder_contents.is_visible() {
-            imp.folder_contents.show_art(None);
-            imp.image.set_opacity(1.0);
+        if self.shows_contents() {
+            self.folder_contents().show_art(None);
+            self.imp().image.set_opacity(1.0);
         }
+    }
+
+    /// Whether a folder's contents show in place of its icon.
+    fn shows_contents(&self) -> bool {
+        self.imp()
+            .folder_contents
+            .get()
+            .is_some_and(WidgetExt::is_visible)
     }
 
     /// Whether any of the cell is inside the scrolled view that shows it:
@@ -444,9 +447,12 @@ impl FileCell {
     fn show_picture(&self, texture: &gdk::Texture) {
         let imp = self.imp();
         imp.type_badge.hide();
-        imp.folder_contents.show_art(None);
-        imp.custom_icon.set_paintable(Some(texture));
-        imp.custom_icon.set_visible(true);
+        if let Some(contents) = imp.folder_contents.get() {
+            contents.show_art(None);
+        }
+        let picture = self.custom_icon();
+        picture.set_paintable(Some(texture));
+        picture.set_visible(true);
         imp.image.set_opacity(0.0);
     }
 
@@ -466,11 +472,32 @@ impl FileCell {
                 return;
             };
             let imp = cell.imp();
-            if imp.icon_wait.get() == generation && !imp.custom_icon.is_visible() {
+            if imp.icon_wait.get() == generation && !cell.shows_picture() {
                 thumbnails::trace::event("icon-revealed", &uri);
                 imp.image.set_opacity(1.0);
             }
         });
+    }
+
+    /// Shows the type icon with nothing over it or in its place.
+    fn show_plain_icon(&self) {
+        let imp = self.imp();
+        if let Some(picture) = imp.custom_icon.get() {
+            picture.set_visible(false);
+        }
+        imp.type_badge.hide();
+        if let Some(picture) = imp.folder_picture.get() {
+            picture.show_texture(None);
+        }
+        if let Some(contents) = imp.folder_contents.get() {
+            contents.show_art(None);
+        }
+        imp.image.set_opacity(1.0);
+    }
+
+    /// Whether a custom icon or a preview shows in place of the icon.
+    fn shows_picture(&self) -> bool {
+        self.imp().custom_icon.get().is_some_and(WidgetExt::is_visible)
     }
 
     /// Drops the lookup of a custom icon or preview still running, as for
@@ -487,7 +514,7 @@ impl FileCell {
     /// tests.
     #[cfg(test)]
     pub(crate) fn shows_folder_picture(&self) -> bool {
-        self.imp().folder_picture.shows_picture()
+        self.folder_picture().shows_picture()
     }
 
     /// Whether a picture of its contents peeks out of the folder the cell
@@ -495,13 +522,13 @@ impl FileCell {
     /// tests.
     #[cfg(test)]
     pub(crate) fn shown_folder_contents(&self) -> Option<(bool, bool)> {
-        self.imp().folder_contents.shown()
+        self.folder_contents().shown()
     }
 
     /// Whether the cell shows a custom icon or a preview, for tests.
     #[cfg(test)]
     pub(crate) fn shows_custom_icon(&self) -> bool {
-        self.imp().custom_icon.is_visible()
+        self.shows_picture()
     }
 
     /// Whether the preview carries its type's badge, and the app's icon
@@ -517,7 +544,7 @@ impl FileCell {
         let imp = self.imp();
         Some((
             imp.type_badge.widget()?.compute_bounds(self)?,
-            imp.custom_icon.compute_bounds(self)?,
+            self.custom_icon().compute_bounds(self)?,
         ))
     }
 }
