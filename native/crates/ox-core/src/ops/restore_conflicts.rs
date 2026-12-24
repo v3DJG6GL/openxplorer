@@ -221,7 +221,7 @@ fn plan_item(
     let item = top_level_item(uri)?;
     let original_path = original_path(&item, cancel)?;
     let target = match into {
-        Some(folder) => target_in(&gio::File::for_uri(folder), &path_name(&original_path))?,
+        Some(folder) => target_in(&gio::File::for_uri(folder), path_name(&original_path))?,
         None => gio::File::for_path(&original_path),
     };
     let folder = target
