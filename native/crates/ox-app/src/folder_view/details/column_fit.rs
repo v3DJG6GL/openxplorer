@@ -501,7 +501,9 @@ impl DetailsView {
     /// [`FIT_ITEM_LIMIT`] items.
     pub(crate) fn widest_text(&self, column: SortColumn) -> f64 {
         let view = self.column_view();
-        let Some(model) = view.model() else { return 0.0 };
+        let Some(model) = self.row_model().items() else {
+            return 0.0;
+        };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
         // The cells draw equal-width figures (`"tnum" 1` in
         // folder-views.css), which the column view's own font may not.
@@ -561,7 +563,7 @@ mod tests {
         }
         model.set_store(Some(&store));
         let view = DetailsView::new(&model, &CellOwners::new());
-        view.column_view().set_model(Some(model.selection()));
+        view.set_model(Some(model.selection()));
         (view, model)
     }
 
